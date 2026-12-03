@@ -77,15 +77,18 @@ def _config(tmp_path: Path, url: str, *, refresh_every_call: bool = False) -> Co
     )
 
 
+@pytest.mark.parametrize("use_copy", [False, True])
 def test_async_client_serves_runs_on_successive_event_loops(
-    tmp_path: Path, server_url: str
+    tmp_path: Path, server_url: str, use_copy: bool
 ) -> None:
     client = create_codex_async_openai(config=_config(tmp_path, server_url))
 
     errors: list[dict[str, Any]] = []
 
-    _run(client.models.list(), errors)
-    _run(client.models.list(), errors)
+    for _ in range(2):
+        request_client = client.with_options(max_retries=0) if use_copy else client
+        _run(request_client.models.list(), errors)
+        assert client.is_closed()
     _run(client.close(), errors)
 
     assert _KeepAliveHandler.paths == ["/codex/models", "/codex/models"]
@@ -100,7 +103,9 @@ def test_token_refresh_runs_on_successive_event_loops(tmp_path: Path, server_url
     errors: list[dict[str, Any]] = []
 
     _run(client.token_manager.get_access_token(), errors)
+    assert client.token_manager.http_client.is_closed
     _run(client.token_manager.get_access_token(), errors)
+    assert client.token_manager.http_client.is_closed
     _run(client.close(), errors)
 
     assert _KeepAliveHandler.paths == ["/oauth/token", "/oauth/token"]

@@ -2,6 +2,7 @@ from __future__ import annotations as _annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, TypeAlias
 
 from ._version import __version__
@@ -30,7 +31,7 @@ DEFAULT_AGENT_NAME = "pydantic-acp"
 DEFAULT_AGENT_TITLE = "Pydantic ACP"
 DEFAULT_AGENT_VERSION = __version__
 
-PlanUpdateMode: TypeAlias = Literal["full", "content"]
+PlanUpdateMode: TypeAlias = Literal["full", "content", "markdown", "auto"]
 
 __all__ = (
     "DEFAULT_AGENT_NAME",
@@ -47,6 +48,7 @@ class AdapterConfig:
     agent_title: str = DEFAULT_AGENT_TITLE
     agent_version: str = DEFAULT_AGENT_VERSION
     allow_model_selection: bool = False
+    allow_system_prompt: bool = False
     approval_bridge: ApprovalBridge | None = field(default_factory=NativeApprovalBridge)
     approval_state_provider: ApprovalStateProvider | None = None
     authentication_provider: AuthenticationProvider | None = None
@@ -64,6 +66,7 @@ class AdapterConfig:
     native_plan_additional_instructions: str | None = None
     native_plan_persistence_provider: NativePlanPersistenceProvider | None = None
     plan_id: str = "acpkit.plan"
+    plan_markdown_path: str | None = None
     plan_provider: PlanProvider | None = None
     plan_update_mode: PlanUpdateMode = "full"
     prompt_capabilities: AdapterPromptCapabilities = field(
@@ -79,6 +82,8 @@ class AdapterConfig:
     tool_classifier: ToolClassifier = field(default_factory=DefaultToolClassifier)
 
     def __post_init__(self) -> None:
+        if self.plan_markdown_path is not None and not Path(self.plan_markdown_path).is_absolute():
+            raise ValueError("plan_markdown_path must be an absolute path")
         if (
             not isinstance(self.max_deferred_approval_rounds, int)
             or isinstance(self.max_deferred_approval_rounds, bool)

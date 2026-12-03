@@ -14,7 +14,6 @@ import pydantic_acp.command_agent as command_agent_module
 import pytest
 from acp import PROTOCOL_VERSION
 from acp.exceptions import RequestError
-from acp.helpers import text_block
 from acp.interfaces import Agent as AcpAgent
 from acp.interfaces import Client as AcpClient
 from acp.schema import (
@@ -22,13 +21,11 @@ from acp.schema import (
     AgentCapabilities,
     AgentMessageChunk,
     AllowedOutcome,
-    AuthEnvVar,
     AuthMethodAgent,
     ClientCapabilities,
     ElicitationFormSessionMode,
     ElicitationMode,
     ElicitationSchema,
-    EnvVarAuthMethod,
     Implementation,
     InitializeResponse,
     NewSessionResponse,
@@ -38,6 +35,7 @@ from acp.schema import (
     SessionConfigSelectOption,
     SetSessionConfigOptionResponse,
     TerminalAuthMethod,
+    TextContentBlock,
     ToolCallUpdate,
     Usage,
     UsageUpdate,
@@ -55,13 +53,15 @@ from pydantic_acp._meta_protocol import (
     has_structured_output_request,
 )
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import UnexpectedModelBehavior, UserError
+from pydantic_ai.exceptions import PydanticAIDeprecationWarning, UnexpectedModelBehavior, UserError
 from pydantic_ai.messages import (
     BinaryContent,
     ImageUrl,
     InstructionPart,
     ModelRequest,
     ModelResponse,
+    RetryFeedbackPart,
+    RetryInfo,
     RetryPromptPart,
     SystemPromptPart,
     TextContent,
@@ -80,7 +80,7 @@ from pydantic_ai.usage import RequestUsage
 
 from .support import HostRecordingClient, RecordingClient
 
-TestAuthMethod: TypeAlias = EnvVarAuthMethod | TerminalAuthMethod | AuthMethodAgent
+TestAuthMethod: TypeAlias = TerminalAuthMethod | AuthMethodAgent
 
 
 class EchoACPAgent:  # type: ignore[misc]
@@ -185,7 +185,7 @@ class EchoACPAgent:  # type: ignore[misc]
             session_id=session_id,
             update=AgentMessageChunk(
                 session_update="agent_message_chunk",
-                content=text_block(f"acp echo: {rendered_prompt}"),
+                content=TextContentBlock(text=f"acp echo: {rendered_prompt}"),
             ),
             source="echo-acp-agent",
         )
@@ -242,7 +242,7 @@ class DelayedUpdateACPAgent(EchoACPAgent):
                 session_id=session_id,
                 update=AgentMessageChunk(
                     session_update="agent_message_chunk",
-                    content=text_block(f"delayed acp echo: {rendered_prompt}"),
+                    content=TextContentBlock(text=f"delayed acp echo: {rendered_prompt}"),
                 ),
                 source="delayed-update-agent",
             )
@@ -316,8 +316,8 @@ def test_pydantic_acp_requires_pydantic_ai_v2() -> None:
         dependency for dependency in dependencies if dependency.startswith("pydantic-ai-slim")
     )
 
-    assert ">=2.9.0" in pydantic_ai_dependency
-    assert "<=2.66.0" in pydantic_ai_dependency
+    assert ">=2.78.0" in pydantic_ai_dependency
+    assert "<3.0.0" in pydantic_ai_dependency
     assert "==1." not in pydantic_ai_dependency
 
 
@@ -479,7 +479,7 @@ import os
 from typing import Any
 
 from acp import run_agent
-from acp.helpers import text_block
+from acp.schema import TextContentBlock
 from acp.schema import AgentCapabilities, AgentMessageChunk, Implementation, InitializeResponse, NewSessionResponse, PromptResponse
 
 
@@ -515,7 +515,7 @@ class StdioAgent:
             session_id=session_id,
             update=AgentMessageChunk(
                 session_update="agent_message_chunk",
-                content=text_block(payload),
+                content=TextContentBlock(text=payload),
             ),
             source="stdio-test-agent",
         )
@@ -1124,7 +1124,7 @@ async def test_acp_provider_custom_prompt_renderer_is_used_instead_of_default() 
     def render(messages: Any, params: Any) -> list[Any]:
         del params
         seen_message_counts.append(len(messages))
-        return [text_block("rendered by custom renderer")]
+        return [TextContentBlock(text="rendered by custom renderer")]
 
     _provider, model = _build_provider_and_model(acp_agent, prompt_renderer=render)
     agent = Agent(model)
@@ -1141,7 +1141,7 @@ async def test_acp_provider_custom_prompt_renderer_supports_async_callables() ->
 
     async def render(messages: Any, params: Any) -> list[Any]:
         del messages, params
-        return [text_block("rendered async")]
+        return [TextContentBlock(text="rendered async")]
 
     _provider, model = _build_provider_and_model(acp_agent, prompt_renderer=render)
     agent = Agent(model)
@@ -1577,7 +1577,7 @@ async def test_echo_acp_agent_requires_a_connected_host_client() -> None:
     acp_agent = EchoACPAgent()
 
     with pytest.raises(AssertionError, match="connected to a host client"):
-        await acp_agent.prompt(prompt=[text_block("hello")], session_id="session-1")
+        await acp_agent.prompt(prompt=[TextContentBlock(text="hello")], session_id="session-1")
 
 
 # --- AcpHostBridge behavior (changed code) -------------------------------------------
@@ -1588,7 +1588,9 @@ async def test_host_bridge_records_updates_without_a_delegate() -> None:
 
     await bridge.session_update(
         session_id="session-1",
-        update=AgentMessageChunk(session_update="agent_message_chunk", content=text_block("hi")),
+        update=AgentMessageChunk(
+            session_update="agent_message_chunk", content=TextContentBlock(text="hi")
+        ),
     )
 
     assert len(bridge.updates) == 1
@@ -1615,7 +1617,9 @@ async def test_host_bridge_ignores_agent_message_chunks_without_text_content() -
 async def test_host_bridge_forwards_session_update_to_delegate_when_present() -> None:
     delegate = RecordingClient()
     bridge = AcpHostBridge(delegate=delegate)
-    update = AgentMessageChunk(session_update="agent_message_chunk", content=text_block("hi"))
+    update = AgentMessageChunk(
+        session_update="agent_message_chunk", content=TextContentBlock(text="hi")
+    )
 
     await bridge.session_update(session_id="session-1", update=update)
 
@@ -1827,14 +1831,16 @@ def test_usage_from_acp_returns_empty_usage_for_none() -> None:
 
 
 def test_default_render_prompt_blocks_covers_system_tool_and_retry_parts() -> None:
+    with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+        retry = RetryPromptPart(
+            content="please retry", tool_name="check_status", tool_call_id="call-1"
+        )
     request = ModelRequest(
         parts=[
             SystemPromptPart("Be terse."),
             UserPromptPart("What is the status?"),
             ToolReturnPart(tool_name="check_status", content="ok", tool_call_id="call-1"),
-            RetryPromptPart(
-                content="please retry", tool_name="check_status", tool_call_id="call-1"
-            ),
+            retry,
         ],
     )
 
@@ -1846,6 +1852,38 @@ def test_default_render_prompt_blocks_covers_system_tool_and_retry_parts() -> No
     assert "What is the status?" in rendered
     assert "Tool result: check_status" in rendered
     assert "please retry" in rendered
+
+
+async def test_acp_provider_preserves_current_tool_retry_and_output_feedback() -> None:
+    remote = EchoACPAgent()
+    _provider, model = _build_provider_and_model(remote)
+    response = await model.request(
+        [
+            ModelRequest(
+                parts=[
+                    UserPromptPart("Inspect the result"),
+                    ToolReturnPart(
+                        tool_name="inspect",
+                        content="Expected an integer",
+                        tool_call_id="inspect-1",
+                        outcome="retried",
+                        retry=RetryInfo(cause="validation_error"),
+                    ),
+                    RetryFeedbackPart(
+                        "Please return the required output format",
+                        retry=RetryInfo(cause="validation_error"),
+                    ),
+                ]
+            )
+        ],
+        None,
+        ModelRequestParameters(),
+    )
+    assert response.parts
+    prompt = remote.prompts[-1][1]
+    assert "Tool retry: inspect (validation_error)" in prompt
+    assert "Expected an integer" in prompt
+    assert "Please return the required output format" in prompt
 
 
 def test_default_render_prompt_blocks_covers_instructions_and_full_history_roles() -> None:
@@ -1964,7 +2002,7 @@ def test_extract_text_recursively_collects_supported_response_shapes() -> None:
 
     chunk = AgentMessageChunk(
         session_update="agent_message_chunk",
-        content=text_block("chunk text"),
+        content=TextContentBlock(text="chunk text"),
     )
 
     extracted = client_module._extract_text(
@@ -2010,7 +2048,7 @@ async def test_prior_server_adapter_direction_still_works_standalone() -> None:
     await adapter.initialize(protocol_version=PROTOCOL_VERSION)
     new_session_response = await adapter.new_session(cwd="/workspace", mcp_servers=[])
     prompt_response = await adapter.prompt(
-        prompt=[text_block("Summarize the change.")],
+        prompt=[TextContentBlock(text="Summarize the change.")],
         session_id=new_session_response.session_id,
         message_id="user-message-1",
     )
@@ -2039,7 +2077,7 @@ async def test_server_adapter_returns_structured_output_private_meta_when_reques
     )
 
     prompt_response = await adapter.prompt(
-        prompt=[text_block("Return structured data.")],
+        prompt=[TextContentBlock(text="Return structured data.")],
         session_id=new_session_response.session_id,
         message_id="user-message-1",
         _meta=request_meta,
@@ -2073,8 +2111,12 @@ async def test_prior_server_adapter_can_be_consumed_through_new_client_provider(
 
 async def test_host_bridge_records_since_scopes_by_session_and_supports_snapshots() -> None:
     bridge = AcpHostBridge()
-    first_update = AgentMessageChunk(session_update="agent_message_chunk", content=text_block("a"))
-    second_update = AgentMessageChunk(session_update="agent_message_chunk", content=text_block("b"))
+    first_update = AgentMessageChunk(
+        session_update="agent_message_chunk", content=TextContentBlock(text="a")
+    )
+    second_update = AgentMessageChunk(
+        session_update="agent_message_chunk", content=TextContentBlock(text="b")
+    )
 
     await bridge.session_update(session_id="session-1", update=first_update)
     snapshot = bridge.snapshot_index()
@@ -2157,7 +2199,7 @@ def test_pydantic_acp_pins_agent_client_protocol_version_used_by_client_module()
     data: dict[str, Any] = tomllib.loads(package_pyproject.read_text())
     dependencies: list[str] = data["project"]["dependencies"]
 
-    assert "agent-client-protocol==0.12.1" in dependencies
+    assert "agent-client-protocol==1.1.0" in dependencies
 
 
 # --- Additional coverage: public package exports for the client bridge (__init__.py) -----
@@ -2409,11 +2451,11 @@ async def test_acp_provider_uses_first_advertised_auth_method_when_multiple_exis
 async def test_acp_provider_automatically_uses_only_agent_managed_auth_methods() -> None:
     agent = AuthRequiredACPAgent(
         auth_methods=[
-            EnvVarAuthMethod(
+            TerminalAuthMethod(
                 id="api-key",
                 name="API key",
-                type="env_var",
-                vars=[AuthEnvVar(name="API_KEY")],
+                type="terminal",
+                env={"API_KEY_NAME": "API_KEY"},
             ),
             AuthMethodAgent(id="oauth", name="OAuth", description="Browser login"),
         ],
@@ -2489,14 +2531,14 @@ async def test_acp_provider_auth_required_without_any_method_error_omits_adverti
     assert "(advertised:" not in str(exc_info.value)
 
 
-async def test_acp_provider_requires_client_setup_for_env_var_auth_method() -> None:
+async def test_acp_provider_requires_client_setup_for_terminal_auth_method() -> None:
     agent = AuthRequiredACPAgent(
         auth_methods=[
-            EnvVarAuthMethod(
+            TerminalAuthMethod(
                 id="api-key",
                 name="API key",
-                type="env_var",
-                vars=[AuthEnvVar(name="API_KEY")],
+                type="terminal",
+                env={"API_KEY_NAME": "API_KEY"},
             )
         ],
     )
@@ -2670,7 +2712,7 @@ async def test_request_prompt_unwraps_taskgroup_error_from_the_agent() -> None:
     with pytest.raises(RequestError, match="Rate limited"):
         await provider.request_prompt(
             model_name=None,
-            prompt=[text_block("hi")],
+            prompt=[TextContentBlock(text="hi")],
             model_request_parameters=ModelRequestParameters(),
         )
 
@@ -2692,6 +2734,6 @@ async def test_request_prompt_reraises_cancellederror_untouched() -> None:
     with pytest.raises(asyncio.CancelledError):
         await provider.request_prompt(
             model_name=None,
-            prompt=[text_block("hi")],
+            prompt=[TextContentBlock(text="hi")],
             model_request_parameters=ModelRequestParameters(),
         )

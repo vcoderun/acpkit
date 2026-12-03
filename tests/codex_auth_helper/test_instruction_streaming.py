@@ -1,7 +1,7 @@
 from __future__ import annotations as _annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -103,6 +103,8 @@ async def test_stream_forwards_run_context_without_inserting_history(
     calls: list[tuple[list[ModelMessage], ModelRequestParameters, RunContext[Any] | None]] = []
 
     class Result:
+        _request_start_ns: int | None = None
+
         def get(self) -> ModelResponse:
             return ModelResponse(parts=[TextPart("ok")])
 
@@ -113,7 +115,7 @@ async def test_stream_forwards_run_context_without_inserting_history(
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
-    ) -> AsyncIterator[StreamedResponse]:
+    ) -> AsyncGenerator[StreamedResponse]:
         calls.append((messages, model_request_parameters, run_context))
         yield cast(StreamedResponse, Result())
 

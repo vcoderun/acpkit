@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import httpx
 import httpx2
 import pytest
 from codex_auth_helper import (
@@ -204,6 +205,31 @@ async def test_premature_eof_recovers(framework: str) -> None:
             assert "complete" in str(answer.content)
             assert "partial" not in str(answer.content)
         assert len(resource.connections) == 2
+    finally:
+        await http.aclose()
+
+
+@pytest.mark.parametrize("error_type", [httpx.ReadError, httpx2.ReadError])
+@pytest.mark.parametrize("framework", ["pydantic", "langchain"])
+async def test_current_and_legacy_http_transport_errors_recover(
+    framework: str, error_type: type[httpx.ReadError] | type[httpx2.ReadError]
+) -> None:
+    resource = FaultResponses(
+        event_batches=[
+            [error_type("synthetic transport interruption")],
+            _text_events("resp_recovered", "recovered"),
+        ]
+    )
+    client, http = _client(resource)
+    try:
+        if framework == "pydantic":
+            result = await Agent(_model(client)).run("test")
+            assert result.output == "recovered"
+        else:
+            result = await langchain_model(client).ainvoke("test")
+            assert "recovered" in str(result.content)
+        assert len(resource.connections) == 2
+        assert all(connection.closed for connection in resource.connections)
     finally:
         await http.aclose()
 

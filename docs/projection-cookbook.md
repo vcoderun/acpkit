@@ -64,7 +64,7 @@ Example:
 from pydantic_acp import format_code_block, single_line_summary, truncate_text
 
 title = f"Execute {single_line_summary(command, limit=80)}"
-preview = format_code_block(command, language='bash', limit=4000)
+preview = format_code_block(command, language="bash", limit=4000)
 stdout = truncate_text(stdout_text, limit=3000)
 ```
 
@@ -78,7 +78,7 @@ Example:
 from pydantic_acp import format_diff_preview
 
 preview = format_diff_preview(
-    'README.md',
+    "README.md",
     old_text=old_text,
     new_text=new_text,
     max_lines=40,
@@ -102,8 +102,8 @@ from pydantic_acp import HostAccessPolicy, caution_for_command
 
 policy = HostAccessPolicy.strict()
 caution = caution_for_command(
-    'python',
-    args=['../scripts/build.py'],
+    "python",
+    args=["../scripts/build.py"],
     session_cwd=session.cwd,
     workspace_root=session.cwd,
     access_policy=policy,

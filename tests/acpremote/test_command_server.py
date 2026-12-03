@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from acp import text_block
 from acp.exceptions import RequestError
 from acp.interfaces import Client
 from acp.schema import (
@@ -22,6 +21,7 @@ from acp.schema import (
     PermissionOption,
     RequestPermissionResponse,
     SessionNotification,
+    TextContentBlock,
     ToolCallUpdate,
 )
 from acpremote import (
@@ -92,7 +92,9 @@ async def test_command_server_recording_client_stub_methods() -> None:
     await client.ext_notification("demo.note", {"value": 2})
     await client.session_update(
         "session-1",
-        AgentMessageChunk(session_update="agent_message_chunk", content=text_block("ok")),
+        AgentMessageChunk(
+            session_update="agent_message_chunk", content=TextContentBlock(text="ok")
+        ),
         source="test",
     )
     assert client.updates[0].field_meta == {"source": "test"}
@@ -114,7 +116,8 @@ def _write_stdio_acp_script(tmp_path: Path, *, emit_stderr: bool = False) -> Pat
                 "from dataclasses import dataclass",
                 "from typing import Any",
                 "",
-                "from acp import run_agent, text_block",
+                "from acp import run_agent",
+                "from acp.schema import TextContentBlock",
                 "from acp.interfaces import Client",
                 "from acp.schema import AgentMessageChunk, ClientCapabilities, Implementation, InitializeResponse, NewSessionResponse, PromptResponse",
                 "",
@@ -158,7 +161,7 @@ def _write_stdio_acp_script(tmp_path: Path, *, emit_stderr: bool = False) -> Pat
                 "                session_id=session_id,",
                 "                update=AgentMessageChunk(",
                 "                    session_update='agent_message_chunk',",
-                "                    content=text_block(payload),",
+                "                    content=TextContentBlock(text=payload),",
                 "                ),",
                 "            )",
                 "        return PromptResponse(stop_reason='end_turn')",
@@ -300,7 +303,7 @@ async def test_serve_command_relays_stdio_acp_process(tmp_path: Path) -> None:
         assert session.session_id == "command-session"
 
         prompt_response = await remote.connection.prompt(
-            prompt=[text_block("hello from ws")],
+            prompt=[TextContentBlock(text="hello from ws")],
             session_id=session.session_id,
         )
         assert prompt_response.stop_reason == "end_turn"
@@ -371,7 +374,7 @@ async def test_serve_command_forwards_pydantic_extension_and_auth_strategies(
 
         session = await remote.connection.new_session(cwd=str(tmp_path))
         prompt_response = await remote.connection.prompt(
-            prompt=[text_block("/choose")],
+            prompt=[TextContentBlock(text="/choose")],
             session_id=session.session_id,
         )
         assert prompt_response.stop_reason == "end_turn"
@@ -447,7 +450,7 @@ async def test_serve_stdio_command_supports_discarded_stderr(tmp_path: Path) -> 
         await remote.connection.initialize(protocol_version=1)
         session = await remote.connection.new_session(cwd=str(tmp_path))
         await remote.connection.prompt(
-            prompt=[text_block("stderr hidden")],
+            prompt=[TextContentBlock(text="stderr hidden")],
             session_id=session.session_id,
         )
     finally:

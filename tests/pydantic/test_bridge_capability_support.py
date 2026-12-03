@@ -7,6 +7,7 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import requires, version
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
@@ -32,7 +33,13 @@ from pydantic_acp.projection import (
 )
 from pydantic_acp.session.state import utc_now
 from pydantic_ai import ModelRequestContext, ModelResponse
-from pydantic_ai.capabilities import MCP, ImageGeneration, Toolset
+from pydantic_ai.capabilities import (
+    MCP,
+    CompactionModelRequest,
+    CompactionRequest,
+    ImageGeneration,
+    Toolset,
+)
 from pydantic_ai.messages import (
     CompactionPart,
     ModelMessage,
@@ -40,9 +47,12 @@ from pydantic_ai.messages import (
     TextPart,
     UserPromptPart,
 )
+from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIResponsesModel
+from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.toolsets.function import FunctionToolset
+from pydantic_monty import MountDir
 
 from .support import (
     AcpSessionContext,
@@ -55,7 +65,6 @@ from .support import (
     McpCapabilityBridge,
     MemorySessionStore,
     OpenAICompactionBridge,
-    Path,
     PrefixToolsBridge,
     RecordingClient,
     SetToolMetadataBridge,
@@ -76,7 +85,7 @@ class _FakeHarnessCapability:
 
 def _install_fake_harness_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     harness_module = ModuleType("pydantic_ai_harness")
-    filesystem_module = ModuleType("pydantic_ai_harness.filesystem")
+    filesystem_module = ModuleType("pydantic_ai_harness.file_system")
     shell_module = ModuleType("pydantic_ai_harness.shell")
     code_mode_module = ModuleType("pydantic_ai_harness.code_mode")
 
@@ -85,7 +94,7 @@ def _install_fake_harness_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     cast("Any", code_mode_module).CodeMode = _FakeHarnessCapability
 
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness", harness_module)
-    monkeypatch.setitem(sys.modules, "pydantic_ai_harness.filesystem", filesystem_module)
+    monkeypatch.setitem(sys.modules, "pydantic_ai_harness.file_system", filesystem_module)
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness.shell", shell_module)
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness.code_mode", code_mode_module)
 
@@ -278,6 +287,7 @@ def test_harness_shell_bridge_builds_capability_and_metadata(
         "defer_loading": True,
         "max_file_bytes": None,
         "denied_commands": ["rm"],
+        "cwd": Path("/workspace"),
     }
     assert isinstance(bridge.get_projection_maps()[0], HarnessShellProjectionMap)
     assert bridge.get_session_metadata(session, cast("Any", object())) == {
@@ -395,11 +405,16 @@ def test_harness_local_workspace_bridge_reports_unsupported_pydantic_ai(
 
 def test_harness_code_mode_bridge_builds_capability_and_metadata(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     _install_fake_harness_modules(monkeypatch)
     session = _test_session()
-    os_access = object()
-    mount = object()
+
+    def os_access(operation: str, args: tuple[object, ...], kwargs: dict[str, object], /) -> object:
+        del operation, args, kwargs
+        raise AssertionError("Capability construction must not execute OS operations.")
+
+    mount = MountDir(host_path=tmp_path, virtual_path="/workspace", mode="read-only")
     bridge = HarnessCodeModeBridge(
         max_retries=5,
         os_access=os_access,
@@ -420,6 +435,12 @@ def test_harness_code_mode_bridge_builds_capability_and_metadata(
         "max_retries": 5,
         "os_access": os_access,
         "mount": mount,
+        "os_policy": None,
+        "resource_limits": None,
+        "max_tool_calls": 100,
+        "allow_final_output": False,
+        "eager": False,
+        "speculate": None,
         "dynamic_catalog": True,
         "id": "code-mode",
         "description": "Typed code execution",
@@ -461,7 +482,7 @@ def test_harness_bridges_build_real_capabilities() -> None:
     assert local_workspace_type is not None
 
     from pydantic_ai_harness.code_mode import CodeMode
-    from pydantic_ai_harness.filesystem import FileSystem
+    from pydantic_ai_harness.file_system import FileSystem
     from pydantic_ai_harness.shell import Shell
 
     session = _test_session()
@@ -1223,6 +1244,18 @@ def test_anthropic_compaction_bridge_can_build_with_stubbed_import(
     assert capability.token_threshold == 12
 
 
+def _compaction_request(context: ModelRequestContext) -> CompactionRequest:
+    return CompactionRequest(
+        reason="threshold",
+        messages=context.messages,
+        conversation_request=CompactionModelRequest(
+            model=context.model,
+            settings=context.model_settings,
+            parameters=ModelRequestParameters(),
+        ),
+    )
+
+
 def test_openai_compaction_bridge_records_visible_start_and_completion() -> None:
     session = AcpSessionContext(
         session_id="session-3",
@@ -1235,7 +1268,9 @@ def test_openai_compaction_bridge_records_visible_start_and_completion() -> None
         instructions="Compact aggressively.",
     )
     capability = bridge.build_capability(session)
-    fake_model = cast("Any", object.__new__(_FakeOpenAIResponsesModel))
+    fake_model = cast(
+        "Any", _FakeOpenAIResponsesModel("test", provider=OpenAIProvider(api_key="test"))
+    )
     request_context = ModelRequestContext(
         model=fake_model,
         messages=[
@@ -1247,12 +1282,13 @@ def test_openai_compaction_bridge_records_visible_start_and_completion() -> None
     )
 
     updated_context = asyncio.run(
-        capability.before_model_request(
+        capability.compact_history(
             cast("Any", SimpleNamespace(messages=[])),
-            request_context,
+            _compaction_request(request_context),
         ),
     )
 
+    assert updated_context is not None
     assert len(updated_context.messages) == 2
     updates = bridge.drain_updates(session, Agent(TestModel()))
     assert updates is not None
@@ -1360,7 +1396,9 @@ def test_openai_compaction_helpers_cover_trigger_threshold_and_missing_parts() -
     )
 
     request_context = ModelRequestContext(
-        model=cast("Any", object.__new__(_FakeOpenAIResponsesModel)),
+        model=cast(
+            "Any", _FakeOpenAIResponsesModel("test", provider=OpenAIProvider(api_key="test"))
+        ),
         messages=[
             ModelRequest(parts=[UserPromptPart(content="prompt")]),
             ModelResponse(parts=[]),
@@ -1415,7 +1453,9 @@ def test_openai_compaction_bridge_skips_when_not_needed_and_records_failures() -
     skipped_bridge = OpenAICompactionBridge(message_count_threshold=5)
     skipped_capability = skipped_bridge.build_capability(session)
     skipped_context = ModelRequestContext(
-        model=cast("Any", object.__new__(_FakeOpenAIResponsesModel)),
+        model=cast(
+            "Any", _FakeOpenAIResponsesModel("test", provider=OpenAIProvider(api_key="test"))
+        ),
         messages=[
             ModelRequest(parts=[UserPromptPart(content="old")]),
             ModelRequest(parts=[UserPromptPart(content="new")]),
@@ -1440,7 +1480,9 @@ def test_openai_compaction_bridge_skips_when_not_needed_and_records_failures() -
     )
     failing_capability = failing_bridge.build_capability(session)
     failing_context = ModelRequestContext(
-        model=cast("Any", object.__new__(_FailingOpenAIResponsesModel)),
+        model=cast(
+            "Any", _FailingOpenAIResponsesModel("test", provider=OpenAIProvider(api_key="test"))
+        ),
         messages=[
             ModelRequest(parts=[UserPromptPart(content="old")]),
             ModelRequest(parts=[UserPromptPart(content="new")]),
@@ -1451,9 +1493,9 @@ def test_openai_compaction_bridge_skips_when_not_needed_and_records_failures() -
 
     with pytest.raises(RuntimeError, match="boom"):
         asyncio.run(
-            failing_capability.before_model_request(
+            failing_capability.compact_history(
                 cast("Any", SimpleNamespace()),
-                failing_context,
+                _compaction_request(failing_context),
             ),
         )
 

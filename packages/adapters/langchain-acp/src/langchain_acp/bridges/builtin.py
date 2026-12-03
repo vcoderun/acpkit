@@ -150,7 +150,7 @@ class ConfigOptionsBridge(CapabilityBridge):
         return self.provider.set_config_option(session=session, config_id=config_id, value=value)
 
 
-@dataclass(slots=True, frozen=True, kw_only=True)
+@dataclass(slots=True, kw_only=True)
 class DeepAgentsCompatibilityBridge(CapabilityBridge):
     metadata_key: str | None = "deepagents"
 

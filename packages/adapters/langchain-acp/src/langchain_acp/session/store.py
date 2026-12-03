@@ -11,6 +11,8 @@ from types import ModuleType
 from typing import Protocol
 from uuid import uuid4
 
+from acp.schema import SystemPrompt
+
 try:
     import fcntl as _fcntl
 except ImportError:  # pragma: no cover
@@ -150,6 +152,11 @@ class FileSessionStore:
                 title=payload["title"],
                 session_model_id=payload["session_model_id"],
                 session_mode_id=payload.get("session_mode_id"),
+                system_prompt=(
+                    SystemPrompt.model_validate(payload["system_prompt"])
+                    if payload.get("system_prompt") is not None
+                    else None
+                ),
                 active_plan_id=payload.get("active_plan_id"),
                 plan_entries=payload.get("plan_entries", []),
                 plan_markdown=payload.get("plan_markdown"),
@@ -177,6 +184,11 @@ class FileSessionStore:
             "session_id": session.session_id,
             "session_model_id": session.session_model_id,
             "session_mode_id": session.session_mode_id,
+            "system_prompt": (
+                session.system_prompt.model_dump(mode="json", by_alias=True, exclude_none=True)
+                if session.system_prompt is not None
+                else None
+            ),
             "title": session.title,
             "transcript": [
                 {
@@ -250,6 +262,9 @@ def _clone_session(session: AcpSessionContext) -> AcpSessionContext:
         title=session.title,
         session_model_id=session.session_model_id,
         session_mode_id=session.session_mode_id,
+        system_prompt=session.system_prompt.model_copy(deep=True)
+        if session.system_prompt is not None
+        else None,
         active_plan_id=session.active_plan_id,
         plan_entries=json.loads(json.dumps(session.plan_entries)),
         plan_markdown=session.plan_markdown,

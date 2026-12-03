@@ -211,11 +211,9 @@ from pydantic_acp import AgentSource
 
 
 class WorkspaceAgentSource(AgentSource[MyDeps]):
-    async def get_agent(self, session):
-        ...
+    async def get_agent(self, session): ...
 
-    async def get_deps(self, session):
-        ...
+    async def get_deps(self, session): ...
 ```
 
 This is the right seam for provider-backed sessions, workspace-aware coding agents, and host-owned dependency injection.
@@ -388,10 +386,10 @@ If you are integrating `pydantic-acp` in a real product:
 
 ## Version Compatibility And Private Upstream APIs
 
-`pydantic-acp` supports `pydantic-ai-slim>=2.9.0,<=2.66.0`. Pydantic AI V1 and
-Pydantic AI 2.x releases before 2.9.0 are outside the supported range.
+`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0`. Earlier releases are
+outside the current tested baseline.
 
-Each supported minor is checked against the same adapter runtime suite and
+The current baseline is checked against the adapter runtime suite and
 Pydantic-specific type-check scope. Run the matrix locally with:
 
 ```bash
@@ -429,6 +427,6 @@ aliases and wrapped as `ProcessHistory` capabilities inside
 What this means in practice:
 
 - the adapter is less exposed to private upstream type-module churn
-- Pydantic AI 2.9.0 through 2.66.0 share one public adapter contract
+- Pydantic AI 2.78.0 and Harness 0.78.0 are validated together
 - future Pydantic AI upgrades remain explicit compatibility work
 - integration points stay isolated behind ACP Kit bridge and runtime seams

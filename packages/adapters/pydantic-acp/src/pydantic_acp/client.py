@@ -11,21 +11,21 @@ from uuid import uuid4
 
 from acp import PROTOCOL_VERSION
 from acp.exceptions import RequestError
-from acp.helpers import text_block
 from acp.interfaces import Agent as AcpAgent
 from acp.interfaces import Client as AcpClient
 from acp.schema import (
     AgentMessageChunk,
+    AuthAccount,
     AuthMethodAgent,
     ClientCapabilities,
     ClientSessionCapabilities,
     CreateElicitationResponse,
     CreateTerminalResponse,
     ElicitationMode,
-    EnvVarAuthMethod,
     EnvVariable,
     Implementation,
     KillTerminalResponse,
+    MessageMcpResponse,
     NewSessionResponse,
     PermissionOption,
     ReadTextFileResponse,
@@ -35,6 +35,7 @@ from acp.schema import (
     SessionConfigOptionSelect,
     TerminalAuthMethod,
     TerminalOutputResponse,
+    TextContentBlock,
     ToolCallUpdate,
     UsageUpdate,
     WaitForTerminalExitResponse,
@@ -51,6 +52,7 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     ModelResponseStreamEvent,
+    RetryFeedbackPart,
     RetryPromptPart,
     SystemPromptPart,
     TextContent,
@@ -80,7 +82,7 @@ from ._version import __version__
 from .types import AgentPromptBlock
 
 HistoryMode: TypeAlias = Literal["latest_user", "full"]
-AuthMethod: TypeAlias = EnvVarAuthMethod | TerminalAuthMethod | AuthMethodAgent
+AuthMethod: TypeAlias = TerminalAuthMethod | AuthMethodAgent
 _DEFAULT_MODEL_NAME = "agent"
 _TASK_GROUP_ERROR_MESSAGE = "unhandled errors in a TaskGroup"
 _AUTH_REQUIRED_DIAGNOSTIC = (
@@ -358,6 +360,37 @@ class AcpHostBridge:
             elicitation_id=elicitation_id,
             **kwargs,
         )
+
+    async def mcp_message(
+        self,
+        server_id: str,
+        request_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        session_id: str | None = None,
+        tool_call_id: str | None = None,
+        **kwargs: Any,
+    ) -> MessageMcpResponse:
+        return await self._call_delegate(
+            "mcp_message",
+            server_id=server_id,
+            request_id=request_id,
+            method=method,
+            params=params,
+            session_id=session_id,
+            tool_call_id=tool_call_id,
+            **kwargs,
+        )
+
+    async def auth_status_update(
+        self,
+        state: str,
+        accounts: list[AuthAccount] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        if self.delegate is None or not hasattr(self.delegate, "auth_status_update"):
+            return
+        await self._call_delegate("auth_status_update", state=state, accounts=accounts, **kwargs)
 
     async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         return await self._call_delegate("ext_method", method=method, params=params)
@@ -1122,13 +1155,13 @@ def _default_render_prompt_blocks(
         if latest is not None:
             text = _render_message(latest, include_role=False)
             if text.strip():
-                return [text_block(text)]
+                return [TextContentBlock(text=text)]
     if not messages:
         return []
     full_text = "\n\n".join(
         _render_message(message, include_role=True) for message in messages
     ).strip()
-    return [text_block(full_text)] if full_text else []
+    return [TextContentBlock(text=full_text)] if full_text else []
 
 
 def _latest_model_request(messages: Sequence[ModelMessage]) -> ModelMessage | None:
@@ -1160,7 +1193,7 @@ def _render_request_as_text(request: ModelRequest) -> str:
             rendered.append(_section("System", part.content))
         elif isinstance(part, ToolReturnPart):
             rendered.append(_render_tool_return(part))
-        elif isinstance(part, RetryPromptPart):
+        elif isinstance(part, RetryPromptPart | RetryFeedbackPart):
             rendered.append(part.model_response())
     return "\n\n".join(item for item in rendered if item).strip()
 
@@ -1196,6 +1229,8 @@ def _render_user_content_item(item: UserContent) -> str:
 def _render_tool_return(part: ToolReturnPart) -> str:
     label = part.tool_name or part.tool_call_id
     content = part.model_response_str()
+    if part.retry is not None:
+        return _section(f"Tool retry: {label} ({part.retry.cause})", content)
     return _section(f"Tool result: {label}", content)
 
 

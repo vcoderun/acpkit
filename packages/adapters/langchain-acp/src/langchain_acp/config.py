@@ -2,6 +2,7 @@ from __future__ import annotations as _annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, TypeAlias
 
 from acp.schema import SessionMode
@@ -29,7 +30,7 @@ DEFAULT_AGENT_NAME = "langchain-acp"
 DEFAULT_AGENT_TITLE = "LangChain ACP"
 DEFAULT_AGENT_VERSION = __version__
 
-PlanUpdateMode: TypeAlias = Literal["full", "content"]
+PlanUpdateMode: TypeAlias = Literal["full", "content", "markdown", "auto"]
 
 __all__ = (
     "DEFAULT_AGENT_NAME",
@@ -45,6 +46,7 @@ class AdapterConfig:
     agent_name: str = DEFAULT_AGENT_NAME
     agent_title: str = DEFAULT_AGENT_TITLE
     agent_version: str = DEFAULT_AGENT_VERSION
+    allow_system_prompt: bool = False
     approval_bridge: ApprovalBridge | None = field(default_factory=NativeApprovalBridge)
     available_models: list[AdapterModel] = field(default_factory=list)
     available_modes: list[SessionMode] = field(default_factory=list)
@@ -61,6 +63,7 @@ class AdapterConfig:
     native_plan_persistence_provider: NativePlanPersistenceProvider | None = None
     output_serializer: OutputSerializer = field(default_factory=DefaultOutputSerializer)
     plan_id: str = "acpkit.plan"
+    plan_markdown_path: str | None = None
     plan_mode_id: str | None = None
     plan_provider: PlanProvider | None = None
     plan_update_mode: PlanUpdateMode = "full"
@@ -72,3 +75,7 @@ class AdapterConfig:
     slash_command_provider: SlashCommandProvider | None = None
     session_store: SessionStore = field(default_factory=MemorySessionStore)
     tool_classifier: ToolClassifier = field(default_factory=DefaultToolClassifier)
+
+    def __post_init__(self) -> None:
+        if self.plan_markdown_path is not None and not Path(self.plan_markdown_path).is_absolute():
+            raise ValueError("plan_markdown_path must be an absolute path")

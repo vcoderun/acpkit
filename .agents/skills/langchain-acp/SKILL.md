@@ -64,18 +64,19 @@ It does not own:
 
 The package metadata and compatibility gate use these minimum versions:
 
-- `langchain>=1.4.7`
-- `langgraph>=1.2.18`
-- `deepagents>=0.7.32` through `langchain-acp[deepagents]`
+- `langchain>=1.5.2,<2.0.0`
+- `langgraph>=1.2.25,<1.3.0`
+- `deepagents>=0.7.44,<0.8.0` through `langchain-acp[deepagents]`
 
 Treat the three packages as one resolved stack. Validate changes with `make check-langchain-stack`;
 that gate runs both runtime tests and `ty` against the exact baseline versions.
 
 Compatibility details:
 
-- LangChain 1.3 agent graphs remain the primary `create_agent(...)` path.
+- LangChain 1.5 agent graphs remain the primary `create_agent(...)` path.
 - LangGraph 1.2 graph state, interrupts, and streamed events stay upstream-owned.
-- DeepAgents 0.6 uses newer state-channel internals; do not inspect them from the adapter.
+- DeepAgents 0.7 exposes delegated checkpoint namespaces through task artifacts; use
+  public graph state APIs rather than inspecting internal state-channel layouts.
 - Project DeepAgents' public `read_file`, `write_file`, `edit_file`, `ls`, `glob`, `grep`, and
   `execute` calls through `DeepAgentsProjectionMap`.
 - Keep `write_todos` handling in `DeepAgentsCompatibilityBridge`; ACP-native `TaskPlan` remains the
@@ -225,7 +226,7 @@ The governing rule remains:
 from langchain.agents import create_agent
 from langchain_acp import run_acp
 
-graph = create_agent(model='openai:gpt-5', tools=[])
+graph = create_agent(model="openai:gpt-5", tools=[])
 run_acp(graph=graph)
 ```
 
@@ -300,9 +301,9 @@ Stay in this skill when the main issue is:
 
 ## Guardrails
 
-### ACP 0.12 Protocol Rules
+### ACP SDK 1.1 Protocol Rules
 
-- Depend on `agent-client-protocol==0.12.1`; use `AdapterModel`, never the
+- Depend on `agent-client-protocol==1.1.0` (protocol v1, schema v1.35.0); use `AdapterModel`, never the
   removed SDK `ModelInfo` surface.
 - Map model and mode changes to `session/set_config_option`; do not add a
   wire-level `session/set_model` implementation. The adapter-only convenience
@@ -318,8 +319,8 @@ Stay in this skill when the main issue is:
   Pass one of `ElicitationFormSessionMode`, `ElicitationFormRequestMode`,
   `ElicitationUrlSessionMode`, or `ElicitationUrlRequestMode` directly.
 - Store `AcpMcpServer` session definitions but do not claim ACP MCP transport
-  support without a public SDK router.
-- For ACP 0.12 native web hosting, install `langchain-acp[web]` and create a fresh
+  support without implementing the SDK's stateless MCP routing contract.
+- For ACP native web hosting, install `langchain-acp[web]` and create a fresh
   graph adapter per `acp.http.asgi.create_asgi_app` connection.
 
 - Do not describe LangChain support as secondary to Pydantic.

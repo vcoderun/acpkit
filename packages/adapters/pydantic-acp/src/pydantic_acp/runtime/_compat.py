@@ -22,13 +22,13 @@ __all__ = (
 
 @dataclass(slots=True, frozen=True)
 class _CapabilityOverrideValue:
-    value: CombinedCapability[Any]
+    value: tuple[CombinedCapability[Any], frozenset[int]]
 
 
 def build_capability_override_value(
     capability: CombinedCapability[Any],
 ) -> object:
-    return _CapabilityOverrideValue(capability)
+    return _CapabilityOverrideValue((capability, frozenset()))
 
 
 def root_capability(

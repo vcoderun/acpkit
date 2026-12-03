@@ -21,73 +21,10 @@ MAKEFILE = REPO_ROOT / "Makefile"
 TEST_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 
-SUPPORTED_FLOOR = Version("2.9.0")
-SUPPORTED_CEILING = Version("2.66.0")
-EXPECTED_MATRIX_VERSIONS = (
-    "2.9.0",
-    "2.9.1",
-    "2.10.0",
-    "2.11.0",
-    "2.12.0",
-    "2.13.0",
-    "2.14.0",
-    "2.14.1",
-    "2.15.0",
-    "2.16.0",
-    "2.17.0",
-    "2.18.0",
-    "2.19.0",
-    "2.20.0",
-    "2.21.0",
-    "2.22.0",
-    "2.23.0",
-    "2.24.0",
-    "2.25.0",
-    "2.26.0",
-    "2.27.0",
-    "2.27.1",
-    "2.28.0",
-    "2.29.0",
-    "2.30.0",
-    "2.31.0",
-    "2.31.1",
-    "2.32.0",
-    "2.33.0",
-    "2.34.0",
-    "2.35.0",
-    "2.36.0",
-    "2.37.0",
-    "2.38.0",
-    "2.39.0",
-    "2.40.0",
-    "2.41.0",
-    "2.42.0",
-    "2.43.0",
-    "2.44.0",
-    "2.45.0",
-    "2.46.0",
-    "2.47.0",
-    "2.48.0",
-    "2.49.0",
-    "2.50.0",
-    "2.51.0",
-    "2.52.0",
-    "2.53.0",
-    "2.54.0",
-    "2.55.0",
-    "2.56.0",
-    "2.57.0",
-    "2.58.0",
-    "2.59.0",
-    "2.60.0",
-    "2.61.0",
-    "2.62.0",
-    "2.63.0",
-    "2.64.0",
-    "2.65.0",
-    "2.66.0",
-)
-HARNESS_PIN = "pydantic-ai-harness[code-mode]==0.66.0"
+SUPPORTED_FLOOR = Version("2.78.0")
+SUPPORTED_CEILING = Version("3.0.0")
+EXPECTED_MATRIX_VERSIONS = ("2.78.0",)
+HARNESS_PIN = "pydantic-ai-harness[code-mode]==0.78.0"
 
 
 def _requirement_named(dependencies: list[str], name: str) -> Requirement:
@@ -143,10 +80,10 @@ def test_pydantic_acp_declares_supported_pydantic_ai_range() -> None:
 
     assert lower == SUPPORTED_FLOOR
     assert upper == SUPPORTED_CEILING
-    assert requirement.specifier.contains("2.9.0")
-    assert requirement.specifier.contains(str(SUPPORTED_CEILING))
-    assert not requirement.specifier.contains("2.8.0")
-    assert not requirement.specifier.contains("2.67.0")
+    assert requirement.specifier.contains(str(SUPPORTED_FLOOR))
+    assert not requirement.specifier.contains(str(SUPPORTED_CEILING))
+    assert not requirement.specifier.contains("2.77.0")
+    assert not requirement.specifier.contains("3.0.0")
 
 
 def test_root_dev_extra_pins_supported_pydantic_ai_and_harness() -> None:
@@ -165,7 +102,7 @@ def test_pydantic_acp_harness_extra_requires_the_tested_harness_line() -> None:
     harness_dependencies: list[str] = data["project"]["optional-dependencies"]["harness"]
     harness = _requirement_named(harness_dependencies, "pydantic-ai-harness")
 
-    assert str(harness.specifier) == "==0.66.0"
+    assert str(harness.specifier) == "==0.78.0"
 
 
 def test_pydantic_ai_matrix_matches_package_support_bounds() -> None:
@@ -178,78 +115,15 @@ def test_pydantic_ai_matrix_matches_package_support_bounds() -> None:
 
     parsed = [Version(version) for version in makefile_versions]
     assert parsed[0] == SUPPORTED_FLOOR
-    assert parsed[-1] == SUPPORTED_CEILING
+    assert parsed[-1] == SUPPORTED_FLOOR
     assert all(version >= SUPPORTED_FLOOR for version in parsed)
-    assert all(version <= SUPPORTED_CEILING for version in parsed)
-    assert not any(version < Version("2.9.0") for version in parsed)
+    assert all(version < SUPPORTED_CEILING for version in parsed)
+    assert not any(version < SUPPORTED_FLOOR for version in parsed)
 
 
 def test_pydantic_ai_matrix_covers_each_supported_minor_endpoint() -> None:
     matrix_versions = {Version(version) for version in _makefile_pydantic_ai_versions()}
-    expected_minors = {
-        Version("2.9.0"),
-        Version("2.9.1"),
-        Version("2.10.0"),
-        Version("2.11.0"),
-        Version("2.12.0"),
-        Version("2.13.0"),
-        Version("2.14.0"),
-        Version("2.14.1"),
-        Version("2.15.0"),
-        Version("2.16.0"),
-        Version("2.17.0"),
-        Version("2.18.0"),
-        Version("2.19.0"),
-        Version("2.20.0"),
-        Version("2.21.0"),
-        Version("2.22.0"),
-        Version("2.23.0"),
-        Version("2.24.0"),
-        Version("2.25.0"),
-        Version("2.26.0"),
-        Version("2.27.0"),
-        Version("2.27.1"),
-        Version("2.28.0"),
-        Version("2.29.0"),
-        Version("2.30.0"),
-        Version("2.31.0"),
-        Version("2.31.1"),
-        Version("2.32.0"),
-        Version("2.33.0"),
-        Version("2.34.0"),
-        Version("2.35.0"),
-        Version("2.36.0"),
-        Version("2.37.0"),
-        Version("2.38.0"),
-        Version("2.39.0"),
-        Version("2.40.0"),
-        Version("2.41.0"),
-        Version("2.42.0"),
-        Version("2.43.0"),
-        Version("2.44.0"),
-        Version("2.45.0"),
-        Version("2.46.0"),
-        Version("2.47.0"),
-        Version("2.48.0"),
-        Version("2.49.0"),
-        Version("2.50.0"),
-        Version("2.51.0"),
-        Version("2.52.0"),
-        Version("2.53.0"),
-        Version("2.54.0"),
-        Version("2.55.0"),
-        Version("2.56.0"),
-        Version("2.57.0"),
-        Version("2.58.0"),
-        Version("2.59.0"),
-        Version("2.60.0"),
-        Version("2.61.0"),
-        Version("2.62.0"),
-        Version("2.63.0"),
-        Version("2.64.0"),
-        Version("2.65.0"),
-        Version("2.66.0"),
-    }
+    expected_minors = {SUPPORTED_FLOOR}
     assert matrix_versions == expected_minors
 
 
@@ -304,4 +178,4 @@ def test_installed_pydantic_ai_is_inside_declared_support_range() -> None:
     import pydantic_ai
 
     installed = Version(pydantic_ai.__version__)
-    assert SUPPORTED_FLOOR <= installed <= SUPPORTED_CEILING
+    assert SUPPORTED_FLOOR <= installed < SUPPORTED_CEILING

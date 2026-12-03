@@ -492,6 +492,7 @@ async def test_mcp_bridge_exposes_config_and_routes_server_scoped_approval(
         tool_name = "mcp.repo.alpha" if len(session.transcript) <= 1 else "mcp.repo.beta"
         agent = Agent(
             TestModel(call_tools=[tool_name]),
+            deps_type=type(None),
             capabilities=contributions.capabilities,
         )
 

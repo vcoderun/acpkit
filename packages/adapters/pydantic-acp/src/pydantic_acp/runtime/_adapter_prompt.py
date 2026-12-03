@@ -44,8 +44,8 @@ from .slash_commands import parse_slash_command
 if TYPE_CHECKING:
     from .adapter import PydanticAcpAgent
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 PromptExecutionResult: TypeAlias = PromptRunOutcome | PromptResponse
 
 __all__ = ("_AdapterPromptHandler",)

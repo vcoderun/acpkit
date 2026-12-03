@@ -17,11 +17,15 @@ Use it to decide:
 | `agent_title` | `str` | Human-readable agent title |
 | `agent_version` | `str` | Version reported to ACP clients |
 | `allow_model_selection` | `bool` | Enables built-in model selection surface |
+| `allow_system_prompt` | `bool` | Opts a session-aware factory/source into applying client system prompts |
 | `available_models` | `list[AdapterModel]` | Built-in model options |
 | `models_provider` | `SessionModelsProvider \| None` | Host-owned model state |
 | `modes_provider` | `SessionModesProvider \| None` | Host-owned mode state |
 | `config_options_provider` | `ConfigOptionsProvider \| None` | Host-owned ACP config options |
 | `plan_provider` | `PlanProvider \| None` | Host-owned plan state |
+| `plan_update_mode` | `Literal["full", "content", "markdown"]` | Legacy checklist, identified checklist, or Markdown plan rendering with capability fallback |
+| `plan_id` | `str` | Stable identifier for content plan updates |
+| `plan_markdown_path` | `str \| None` | Absolute path attached to a Markdown plan |
 | `native_plan_additional_instructions` | `str \| None` | Extra guidance appended to the adapter’s native ACP plan summary without replacing core tool-usage guidance |
 | `native_plan_persistence_provider` | `NativePlanPersistenceProvider \| None` | Callback for persisting native ACP plan state |
 | `approval_bridge` | `ApprovalBridge \| None` | Live ACP approval workflow |

@@ -1,6 +1,6 @@
 from __future__ import annotations as _annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,10 @@ __all__ = (
 
 class CapabilityBridge:
     metadata_key: str | None = None
+
+    def close_session(self, session: AcpSessionContext) -> None | Awaitable[None]:
+        """Release bridge-owned session state after active work has stopped."""
+        del session
 
     def build_agent_capabilities(
         self,

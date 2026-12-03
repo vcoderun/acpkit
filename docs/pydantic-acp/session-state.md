@@ -9,9 +9,9 @@ Each session carries the information needed to:
 - keep plan state stable across prompts
 - reflect mode, model, and approval metadata accurately
 
-## ACP 0.12 Session Contract
+## ACP SDK 1.1 Session Contract
 
-`pydantic-acp` targets ACP Python SDK `0.12.1` and schema v1.19. Model selection is a
+`pydantic-acp` targets ACP Python SDK `1.1.0` and schema v1.35.0. Model selection is a
 session config option, not a `session/set_model` RPC. Configure a concrete
 model only when the adapter exposes a selectable `"model"` option; otherwise
 keep the agent default with `AcpProvider.model()` or `create_acp_model(...)`
@@ -49,10 +49,11 @@ ACP client-supplied MCP servers are stored in `session.mcp_servers` so load, for
 `/mcp-servers` can reflect the same session surface. They become runnable Pydantic AI MCP tools
 only when the agent build includes `SessionMcpBridge`.
 
-ACP 0.12 also permits an ACP-transport descriptor. It is preserved across the
+ACP also permits an ACP-transport descriptor. It is preserved across the
 session lifecycle so the hosting application can retain its identity and
 metadata, but `pydantic-acp` does not connect it or advertise
-`McpCapabilities.acp`: the SDK does not expose a public ACP MCP router yet.
+`McpCapabilities.acp`. The SDK now exposes stateless ACP MCP routes, but they
+require an application-owned routing implementation beyond `SessionMcpBridge`.
 
 ```python
 from acp.schema import AcpMcpServer
@@ -115,8 +116,44 @@ host UI.
 - fork
 - resume
 - close
+- delete
 
 When a stored session is loaded or resumed, the adapter can replay transcript and history state so the client sees a consistent session surface.
+
+`close_session()` cancels active work, waits for cleanup, invokes source and bridge
+lifecycle hooks, and retains stored history. Load or resume reactivates the session.
+`delete_session()` also removes that history and is idempotent for unknown IDs.
+
+## Client System Prompts
+
+`AdapterConfig(allow_system_prompt=True)` is an explicit factory/source contract.
+The adapter then advertises client system-prompt support and persists the supplied
+`SystemPrompt` on session setup. The factory must call
+`session.render_system_prompt(default_instructions)` when constructing its Agent.
+Append combines default and client instructions; override replaces the defaults.
+Unsupported modes and non-text system content are rejected.
+
+## Notices, Compaction, And Child Tasks
+
+Session-aware code can use `await session.emit_notice(title, description=..., severity=...)`
+for live notices and `await session.emit_compaction(compaction_id, status, summary=...)`
+for actual compaction events. Both return whether an event was sent and require
+the corresponding current client capability. Notices are never added to conversation
+history. Compaction updates are retained; replay filters them for the newly negotiated
+client rather than assuming the original client's capabilities.
+
+`session.emit_subagent(update)` reports application-owned child identities and state
+only to a subagent-capable client. Associations are retained for parent replay.
+Children are not independent top-level conversations: client-initiated child load,
+resume, prompt, close, and delete operations are rejected. A child without advertised
+cancel support cannot be cancelled by the client.
+
+## Markdown Plans
+
+Choose `AdapterConfig(plan_update_mode="markdown")` to send `session.plan_markdown`
+as an identified Markdown plan. `plan_markdown_path` optionally attaches an absolute
+file path. Clients without the `plan` capability still receive the legacy checklist;
+identified checklist and removal behavior remain available through `"content"` mode.
 
 ## Session Stores
 

@@ -222,6 +222,11 @@ Additional `OpenAIResponsesModelSettings` can still be passed through. The helpe
 keeps `openai_store=False` unless you explicitly override the model after
 construction.
 
+Select WebSocket with the helper's `connection="websocket"` argument and
+`responses_session()` context. Pydantic AI's native
+`openai_transport="websocket"` setting is rejected because it would bypass the
+helper's connection ownership and bounded authentication recovery.
+
 ```python
 from codex_auth_helper import create_codex_responses_model
 
@@ -458,11 +463,17 @@ client = create_codex_async_openai()
 
 This returns `CodexAsyncOpenAI`, a subclass of `openai.AsyncOpenAI`.
 
-On OpenAI SDK 3.x, a custom `http_client=` must use the SDK's transport type,
-such as `openai.DefaultAsyncHttpxClient`. Token refresh deliberately uses a
+OpenAI SDK 3.63 uses `httpx2` by default and also accepts legacy `httpx` clients
+through `http_client=`. Both injected client types remain caller-owned;
+the helper closes only its own clients. Token refresh deliberately uses a
 separate standard `httpx.AsyncClient`, configurable with `auth_http_client=`.
 The split prevents SDK transport upgrades from changing auth persistence or
 refresh behavior.
+
+Owned asynchronous clients close their connections during event-loop shutdown,
+so successive `asyncio.run(...)` calls reopen clean clients. Applications that
+manage loops directly must call `loop.shutdown_asyncgens()` before closing them;
+injected clients retain the caller's lifecycle policy.
 
 If you need the sync OpenAI client, use `create_codex_openai(...)`.
 

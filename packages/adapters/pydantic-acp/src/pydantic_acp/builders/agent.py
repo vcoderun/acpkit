@@ -16,7 +16,7 @@ from ..bridges import (
 )
 from ..session.state import AcpSessionContext
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
 
 __all__ = (
     "AgentBridgeBuilder",

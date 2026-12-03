@@ -13,6 +13,7 @@ from acp.schema import (
     CurrentModeUpdate,
     PlanEntry,
     PlanUpdateItems,
+    PlanUpdateMarkdown,
     SessionConfigOptionBoolean,
     SessionInfoUpdate,
     SessionModeState,
@@ -39,8 +40,8 @@ from .slash_commands import build_available_commands, validate_custom_commands
 if TYPE_CHECKING:
     from ._session_runtime import _SessionRuntime
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 __all__ = ("_SessionSurfaceRuntime",)
 
@@ -142,7 +143,7 @@ class _SessionSurfaceRuntime(Generic[AgentDepsT, OutputDataT]):
         if client is None:
             return
         use_content_updates = (
-            self._runtime._owner._config.plan_update_mode == "content"
+            self._runtime._owner._config.plan_update_mode != "full"
             and session.supports_plan_content_updates()
         )
         if not use_content_updates:
@@ -156,6 +157,19 @@ class _SessionSurfaceRuntime(Generic[AgentDepsT, OutputDataT]):
                 session_update="plan_removed", plan_id=session.active_plan_id
             )
             session.active_plan_id = None
+        elif (
+            self._runtime._owner._config.plan_update_mode in {"markdown", "auto"}
+            and session.plan_markdown is not None
+        ):
+            plan_id = self._runtime._owner._config.plan_id
+            update = AgentPlanContentUpdate(
+                plan=PlanUpdateMarkdown(
+                    plan_id=plan_id,
+                    content=session.plan_markdown,
+                    path=self._runtime._owner._config.plan_markdown_path,
+                ),
+            )
+            session.active_plan_id = plan_id
         else:
             plan_id = self._runtime._owner._config.plan_id
             update = AgentPlanContentUpdate(

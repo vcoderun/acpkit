@@ -1,4 +1,4 @@
-from __future__ import annotations
+from __future__ import annotations as _annotations
 
 import asyncio
 import json
@@ -41,7 +41,7 @@ class CodexChatOpenAI(ChatOpenAI):
     @asynccontextmanager
     async def responses_session(
         self, *, isolate: bool = False
-    ) -> AsyncIterator[CodexResponsesSessionInfo]:
+    ) -> AsyncGenerator[CodexResponsesSessionInfo]:
         async with self.responses_session_owner.responses_session(
             connection=self.responses_connection,
             fallback=self.responses_fallback,
@@ -50,7 +50,7 @@ class CodexChatOpenAI(ChatOpenAI):
             yield info
 
     @asynccontextmanager
-    async def responses_turn(self) -> AsyncIterator[None]:
+    async def responses_turn(self) -> AsyncGenerator[None]:
         """Keep routing state for one native graph run, including tool continuations."""
         async with self.responses_session(), self.responses_session_owner.responses_turn():
             yield

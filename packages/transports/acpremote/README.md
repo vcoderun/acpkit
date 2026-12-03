@@ -101,7 +101,7 @@ Expose any ACP agent on the remote host:
 ```python
 from acpremote import serve_acp
 
-server = await serve_acp(agent=my_acp_agent, host='127.0.0.1', port=8080)
+server = await serve_acp(agent=my_acp_agent, host="127.0.0.1", port=8080)
 await server.serve_forever()
 ```
 
@@ -111,8 +111,8 @@ Expose a stdio ACP command instead of an in-memory agent:
 from acpremote import serve_command
 
 server = await serve_command(
-    ['npx', '@zed-industries/codex-acp'],
-    host='127.0.0.1',
+    ["npx", "@zed-industries/codex-acp"],
+    host="127.0.0.1",
     port=8080,
 )
 await server.serve_forever()
@@ -129,10 +129,10 @@ from acpremote import CommandOptions, serve_stdio_command
 
 server = await serve_stdio_command(
     CommandOptions(
-        command=('npx', '@zed-industries/codex-acp'),
+        command=("npx", "@zed-industries/codex-acp"),
         terminate_timeout=2.0,
     ),
-    host='127.0.0.1',
+    host="127.0.0.1",
     port=8080,
 )
 await server.serve_forever()
@@ -171,7 +171,7 @@ Turn a remote ACP endpoint back into a local ACP agent:
 from acp import run_agent
 from acpremote import connect_acp
 
-agent = connect_acp('ws://127.0.0.1:8080/acp/ws')
+agent = connect_acp("ws://127.0.0.1:8080/acp/ws")
 await run_agent(agent)
 ```
 
@@ -216,7 +216,7 @@ is a raw frame relay and follows the same receiver-side rule.
 from acpremote import TransportOptions, connect_acp
 
 agent = connect_acp(
-    'ws://127.0.0.1:8080/acp/ws',
+    "ws://127.0.0.1:8080/acp/ws",
     options=TransportOptions(
         emit_latency_meta=True,
         emit_latency_projection=True,

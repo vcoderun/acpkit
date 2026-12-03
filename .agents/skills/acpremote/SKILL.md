@@ -159,7 +159,7 @@ For unstable ACP client requests, pass `--unstable-protocol` to
 connection. It remains disabled by default and does not imply capability
 support.
 
-ACP 0.12's official `acp.http` and `acp.ws` transports provide native SDK web
+ACP SDK 1.1's official `acp.http` and `acp.ws` transports provide native SDK web
 hosting. Do not replace `acpremote` with those transports when the use case needs
 stdio command mirroring, bearer authentication, metadata discovery, transport
 limits, latency projection, or explicit host-ownership policy.

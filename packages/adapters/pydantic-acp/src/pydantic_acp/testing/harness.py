@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypeVar
 
 from acp import PROTOCOL_VERSION
-from acp.helpers import text_block
 from acp.interfaces import Agent as AcpAgent
 from acp.schema import (
     AcpMcpServer,
@@ -18,6 +17,7 @@ from acp.schema import (
     PlanEntry,
     SessionInfoUpdate,
     SseMcpServer,
+    TextContentBlock,
     ToolCallProgress,
     ToolCallStart,
     ToolCallUpdate,
@@ -114,7 +114,7 @@ class BlackBoxHarness:
         message_id: str | None = None,
     ):
         return await self.adapter.prompt(
-            prompt=[text_block(text)],
+            prompt=[TextContentBlock(text=text)],
             session_id=self.require_session_id(session_id),
             message_id=message_id,
         )

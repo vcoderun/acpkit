@@ -1,8 +1,26 @@
 from __future__ import annotations as _annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
+from typing import Protocol
 
-__all__ = ("loop_has_stopped",)
+__all__ = ("close_on_loop_shutdown", "loop_has_stopped")
+
+
+class _AsyncCloseable(Protocol):
+    async def aclose(self) -> None: ...
+
+
+async def close_on_loop_shutdown(client: _AsyncCloseable) -> AsyncGenerator[None]:
+    """Close an owned client during ``shutdown_asyncgens``, before its loop closes.
+
+    The owner must advance this generator once and retain it for the client's lifetime.
+    ``asyncio.run`` and ``asyncio.Runner`` perform the shutdown automatically.
+    """
+    try:
+        yield
+    finally:
+        await client.aclose()
 
 
 def loop_has_stopped(

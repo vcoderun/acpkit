@@ -1,6 +1,6 @@
 from __future__ import annotations as _annotations
 
-from collections.abc import AsyncIterator, Awaitable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Sequence
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
@@ -129,7 +129,7 @@ async def _agent_prompt_run_scope(
     source: AgentSource[AgentDepsT, OutputDataT],
     session: AcpSessionContext,
     agent: PydanticAgent[AgentDepsT, OutputDataT],
-) -> AsyncIterator[None]:
+) -> AsyncGenerator[None]:
     async with AsyncExitStack() as stack:
         if isinstance(source, AgentPromptScopeProvider):
             scope_provider = cast(

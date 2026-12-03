@@ -608,7 +608,8 @@ async def test_native_output_retry_continues_without_replaying_history() -> None
     assert len(resource.connections[0].sent) == 2
     retry_event = resource.connections[0].sent[1]
     assert retry_event["previous_response_id"] == "resp_invalid"
-    assert len(retry_event["input"]) == 1
+    assert retry_event["input"]
+    assert all(item.get("content") != "Return four." for item in retry_event["input"])
 
 
 @pytest.mark.asyncio

@@ -28,7 +28,7 @@ uv add "langchain-acp[deepagents]"
 pip install "langchain-acp[deepagents]"
 ```
 
-Add `web` for the official ACP 0.12 Streamable HTTP and WebSocket dependencies:
+Add `web` for the official ACP Streamable HTTP and WebSocket dependencies:
 
 ```bash
 uv add "langchain-acp[web]"
@@ -47,12 +47,12 @@ Public API and deprecation guarantees are documented in the
 
 The current compatibility baseline is:
 
-- `langchain>=1.4.7`
-- `langgraph>=1.2.18`
-- `deepagents>=0.7.32` through the optional `deepagents` extra
+- `langchain>=1.5.2`
+- `langgraph>=1.2.25`
+- `deepagents>=0.7.44` through the optional `deepagents` extra
 
 These are minimum versions rather than upper pins. The lockfile and CI validate the exact baseline
-together, including a real `create_deep_agent(...)` graph adapted through ACP. DeepAgents 0.6 tool
+together, including a real `create_deep_agent(...)` graph adapted through ACP. DeepAgents tool
 calls such as `read_file(file_path=...)`, `write_file(file_path=...)`, `glob(...)`, `grep(...)`,
 `ls(...)`, and `execute(command=...)` are covered by `DeepAgentsProjectionMap`.
 
@@ -67,17 +67,29 @@ graph = create_agent(model="openai:gpt-5", tools=[])
 run_acp(graph=graph)
 ```
 
-## ACP 0.12 Controls
+## ACP v1 Controls
 
-The adapter targets `agent-client-protocol==0.12.1` and ACP schema v1.19. Model and mode changes
+The adapter targets `agent-client-protocol==1.1.0` and ACP schema v1.35.0. Model and mode changes
 use session config options instead of the removed `session/set_model` RPC.
 `AdapterConfig(plan_update_mode="content")` sends incremental plan changes to
 clients that advertise the `plan` capability and automatically falls back to a
-complete plan otherwise.
+complete plan otherwise. `plan_update_mode="markdown"` sends Markdown plans;
+`"auto"` selects Markdown when available, and item plans otherwise. Set an absolute
+`plan_markdown_path` when the plan has a backing file.
+
+Session deletion is exposed through `session/delete`. Closing cancels and waits for active graph
+work before releasing resources. Session-aware graph sources can implement `GraphSessionLifecycle`
+to clean up their own resources. Client system prompts are opt-in through `allow_system_prompt=True`
+and a graph factory that calls `session.render_system_prompt(default_instructions)`.
+
+DeepAgents projections cover the current `delete`, `task`, and `compact_conversation` tools,
+embedded image/audio results, and file read offsets. When the client advertises subagents,
+checkpoint-backed task results expose read-only child sessions with loadable history. Compaction
+events and live notices use the corresponding negotiated ACP capabilities.
 
 `additional_directories` persist with the session and typed client input is
 available through `AcpSessionContext.create_elicitation(...)`. The adapter
-also retains ACP 0.12 `AcpMcpServer` session descriptors for a host-owned
+also retains `AcpMcpServer` session descriptors for a host-owned
 delegated connection, but does not connect them or advertise ACP MCP transport
 support because the SDK has no public router. Use HTTP, SSE, or stdio MCP
 descriptors for actual graph tool integrations.

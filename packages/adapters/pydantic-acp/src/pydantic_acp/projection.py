@@ -9,8 +9,10 @@ from typing import Any, Protocol
 from acp.schema import (
     ContentToolCallContent,
     FileEditToolCallContent,
+    SessionUpdateCompactionUpdate,
     TerminalToolCallContent,
     TextContentBlock,
+    ToolCallContentSession,
     ToolCallLocation,
     ToolCallProgress,
     ToolCallStart,
@@ -81,9 +83,11 @@ _DEFAULT_MCP_TOOL_NAME_PREFIXES = frozenset({"mcp_server:"})
 _HARNESS_READ_TOOL_NAMES = frozenset({"file_info", "read_file"})
 _HARNESS_WRITE_TOOL_NAMES = frozenset({"write_file", "create_directory"})
 _HARNESS_EDIT_TOOL_NAMES = frozenset({"edit_file"})
-_HARNESS_SEARCH_TOOL_NAMES = frozenset({"find_files", "list_directory", "search_files"})
+_HARNESS_SEARCH_TOOL_NAMES = frozenset(
+    {"find_files", "list_directory", "search_files", "list_files", "grep"}
+)
 _HARNESS_SHELL_TOOL_NAMES = frozenset(
-    {"run_command", "start_command", "check_command", "stop_command"},
+    {"run_command", "start_command", "check_command", "stop_command", "shell"},
 )
 _HARNESS_CODE_MODE_TOOL_NAMES = frozenset({"run_code"})
 
@@ -101,7 +105,13 @@ class ToolClassifier(Protocol):
 @dataclass(slots=True, frozen=True, kw_only=True)
 class ToolProjection:
     content: (
-        list[ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent] | None
+        list[
+            ContentToolCallContent
+            | FileEditToolCallContent
+            | TerminalToolCallContent
+            | ToolCallContentSession
+        ]
+        | None
     ) = None
     locations: list[ToolCallLocation] | None = None
     status: ToolCallStatus | None = None
@@ -760,7 +770,7 @@ class HarnessShellProjectionMap:
         cwd: Path | None = None,
         raw_input: Any = None,
     ) -> ToolProjection | None:
-        if tool_name in {"run_command", "start_command"}:
+        if tool_name in {"run_command", "start_command", "shell"}:
             return self._filesystem_projection.project_start(
                 tool_name,
                 cwd=cwd,
@@ -1034,7 +1044,13 @@ def _merge_tool_projections(
     projections: Iterable[ToolProjection | None],
 ) -> ToolProjection | None:
     merged_content: (
-        list[ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent] | None
+        list[
+            ContentToolCallContent
+            | FileEditToolCallContent
+            | TerminalToolCallContent
+            | ToolCallContentSession
+        ]
+        | None
     ) = None
     merged_locations: list[ToolCallLocation] | None = None
     merged_status: ToolCallStatus | None = None
@@ -1066,7 +1082,15 @@ def _preserve_file_diff_content(
     *,
     known_start: ToolCallStart | None,
     projection: ToolProjection | None,
-) -> list[ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent] | None:
+) -> (
+    list[
+        ContentToolCallContent
+        | FileEditToolCallContent
+        | TerminalToolCallContent
+        | ToolCallContentSession
+    ]
+    | None
+):
     if projection is None or projection.content is None:
         return None
     if known_start is None or known_start.content is None:
@@ -1079,7 +1103,9 @@ def _preserve_file_diff_content(
         return projection.content
     if not all(isinstance(content, FileEditToolCallContent) for content in known_start.content):
         return projection.content
-    return known_start.content
+    return [
+        content for content in known_start.content if isinstance(content, FileEditToolCallContent)
+    ]
 
 
 def _stringify_value(value: Any, serialized_fallback: str | None) -> str:
@@ -1152,7 +1178,12 @@ def _bash_progress_content(
     raw_input: Any,
     raw_output: Any,
     serialized_output: str,
-) -> list[ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent]:
+) -> list[
+    ContentToolCallContent
+    | FileEditToolCallContent
+    | TerminalToolCallContent
+    | ToolCallContentSession
+]:
     command = None
     if _is_string_keyed_object_dict(raw_input):
         for key in _COMMAND_KEYS:
@@ -1528,6 +1559,7 @@ def build_tool_start_update(
     return ToolCallStart(
         session_update="tool_call",
         tool_call_id=part.tool_call_id,
+        name=part.tool_name,
         title=(
             projection.title
             if projection is not None and projection.title is not None
@@ -1566,7 +1598,7 @@ def build_tool_progress_update(
         serialized_output = serializer.serialize(part.content)
         status = "completed"
         if isinstance(part, ToolReturnPart):
-            status = "completed" if part.outcome == "success" else "failed"
+            status = "completed" if part.outcome == "success" and part.retry is None else "failed"
         if projection_map is not None:
             projection = projection_map.project_progress(
                 part.tool_name,
@@ -1729,9 +1761,10 @@ def build_compaction_updates(
     *,
     known_starts: dict[str, ToolCallStart] | None = None,
     skip_providers: frozenset[str] = frozenset(),
-) -> list[ToolCallProgress | ToolCallStart]:
+    native: bool = False,
+) -> list[ToolCallProgress | ToolCallStart | SessionUpdateCompactionUpdate]:
     known_call_starts = dict(known_starts or {})
-    updates: list[ToolCallProgress | ToolCallStart] = []
+    updates: list[ToolCallProgress | ToolCallStart | SessionUpdateCompactionUpdate] = []
     created_count = 0
     for message in messages:
         if not isinstance(message, ModelResponse):
@@ -1749,6 +1782,15 @@ def build_compaction_updates(
                 created_count=created_count,
             )
             created_count += 1
+            if native:
+                updates.append(
+                    SessionUpdateCompactionUpdate(
+                        compaction_id=tool_call_id,
+                        status="completed",
+                        summary=[TextContentBlock(text=part.content)] if part.content else None,
+                    ),
+                )
+                continue
             known_start = known_call_starts.get(tool_call_id)
             if known_start is None:
                 known_start = ToolCallStart(

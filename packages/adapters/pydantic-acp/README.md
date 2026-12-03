@@ -12,7 +12,7 @@ uv add "pydantic-acp[harness]>=1.0.0,<2.0.0"
 pip install "pydantic-acp[harness]>=1.0.0,<2.0.0"
 ```
 
-Add `web` when the adapter will be served through ACP 0.12 Streamable HTTP or WebSocket:
+Add `web` when the adapter will be served through ACP Streamable HTTP or WebSocket:
 
 ```bash
 uv add "pydantic-acp[web]"
@@ -67,9 +67,9 @@ agent = Agent("openai:gpt-5", name="demo-agent")
 run_acp(agent=agent)
 ```
 
-## ACP 0.12 Controls
+## ACP SDK 1.1 Controls
 
-The adapter targets `agent-client-protocol==0.12.1` and ACP schema v1.19. Model changes use the
+The adapter targets `agent-client-protocol==1.1.0` and ACP schema v1.35.0. Model changes use the
 selectable `"model"` session config option rather than the removed
 `session/set_model` RPC. `AdapterConfig(plan_update_mode="content")` emits
 incremental plan updates only for clients that advertise plan support and
@@ -80,9 +80,14 @@ terminal bridges, subject to any explicit `workspace_root` policy. Typed
 elicitation is available through `AcpSessionContext.create_elicitation(...)`.
 
 `AcpMcpServer` session descriptors are retained for host-owned ACP delegation;
-they are not connected or advertised as an ACP MCP transport because the SDK
-does not currently expose a public router for it. Use HTTP, SSE, or stdio MCP
+they are not connected or advertised as an ACP MCP transport by this adapter. The
+SDK's stateless MCP-over-ACP routes require a separate host implementation. Use HTTP, SSE, or stdio MCP
 servers when `SessionMcpBridge` must execute tools.
+
+Current controls include session deletion, optional logout providers, opt-in factory-owned
+client system prompts, Markdown plans, and capability-gated notices, compaction and subagent
+updates. See [session lifecycle](https://vcoderun.github.io/acpkit/pydantic-acp/session-state/)
+and [Harness capabilities](https://vcoderun.github.io/acpkit/pydantic-acp/harness-capabilities/).
 
 If another runtime should own transport lifecycle:
 
@@ -571,13 +576,13 @@ Focused docs recipes:
 
 ## Compatibility Policy
 
-`pydantic-acp` supports `pydantic-ai-slim>=2.9.0,<=2.66.0`. Pydantic AI V1 and
-Pydantic AI 2.x releases before 2.9.0 are outside the supported range.
+`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0`. Earlier releases are
+outside the current tested baseline.
 
 The ACP client provider bridge depends on the Pydantic AI v2 `Provider` and `Model` contracts. Upgrades across major Pydantic AI versions should be deliberate because the adapter exposes both server-side ACP translation and client-side ACP provider integration.
 
-Every supported minor is exercised by the repository's runtime and type-check
-compatibility matrix. The adapter keeps upstream compatibility behind ACP Kit's
+The current baseline is exercised by the repository's runtime and type-check
+compatibility gate. The adapter keeps upstream compatibility behind ACP Kit's
 bridge and runtime seams instead of scattering version checks through callers.
 
 Pydantic AI V2 defaults agent dependency and output generics to `object`. When
@@ -596,9 +601,9 @@ agent: Agent[None, str] = Agent(
 
 The supported surface includes tool and output-tool preparation, output
 validation and processing hooks, deferred tool-call hooks, run metadata,
-conversation IDs, and the `run_stream_events()` lifecycle used through 2.66.0.
+conversation IDs, current retry feedback parts, and the `run_stream_events()` lifecycle.
 
 Harness-backed filesystem, shell, and CodeMode bridges are validated against
-`pydantic-ai-harness[code-mode]==0.66.0` using its public capability imports.
+`pydantic-ai-harness[code-mode]==0.78.0` using its public capability imports.
 Harness 0.66.0 requires `pydantic-ai-slim==2.66.0`; the core adapter itself
 remains compatible with Pydantic AI 2.9.0 through 2.66.0.

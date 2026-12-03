@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from acp.helpers import text_block
 from acp.interfaces import Agent as AcpAgent
 from acp.schema import (
     AgentMessageChunk,
     AgentPlanUpdate,
     AllowedOutcome,
+    AuthAccount,
     AvailableCommandsUpdate,
     ConfigOptionUpdate,
     ContentToolCallContent,
@@ -21,6 +21,7 @@ from acp.schema import (
     EnvVariable,
     FileEditToolCallContent,
     KillTerminalResponse,
+    MessageMcpResponse,
     PermissionOption,
     PlanEntry,
     ReadTextFileResponse,
@@ -34,6 +35,7 @@ from acp.schema import (
     SessionMode,
     TerminalOutputResponse,
     TerminalToolCallContent,
+    TextContentBlock,
     ToolCallProgress,
     ToolCallStart,
     ToolCallUpdate,
@@ -113,6 +115,11 @@ from pydantic_ai.exceptions import ApprovalRequired
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import RunContext, ToolDefinition
+
+
+def text_block(text: str) -> TextContentBlock:
+    return TextContentBlock(text=text)
+
 
 __all__ = (
     "UTC",
@@ -240,6 +247,26 @@ __all__ = (
 
 
 class RecordingClient:
+    async def mcp_message(
+        self,
+        server_id: str,
+        request_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        session_id: str | None = None,
+        tool_call_id: str | None = None,
+        **kwargs: Any,
+    ) -> MessageMcpResponse:
+        raise AssertionError("MCP-over-ACP flow is not part of this test")
+
+    async def auth_status_update(
+        self,
+        state: str,
+        accounts: list[AuthAccount] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        raise AssertionError("auth status flow is not part of this test")
+
     def __init__(self) -> None:
         self.updates: list[tuple[str, Any]] = []
         self.permission_option_ids: list[tuple[str, list[str], ToolCallUpdate]] = []

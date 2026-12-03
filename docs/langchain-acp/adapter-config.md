@@ -53,6 +53,8 @@ Plan-related fields:
 - `plan_provider`
 - `native_plan_persistence_provider`
 - `native_plan_additional_instructions`
+- `plan_update_mode`: `full`, `content`, `markdown`, or `auto`
+- `plan_markdown_path`: optional absolute path for Markdown plans
 
 Approval-related field:
 
@@ -86,6 +88,11 @@ events, project those events explicitly instead of flattening them into generic
 text.
 
 ## Persistence And Replay
+
+`allow_system_prompt=True` enables client-provided system prompts for a session-aware graph
+factory or custom source. Static graphs reject this option because their compiled instructions
+cannot be replaced by the adapter. The factory must build its graph with
+`session.render_system_prompt(default_instructions)` to honor append and override semantics.
 
 Session durability is controlled by:
 

@@ -19,8 +19,8 @@ from .hook_introspection import observe_agent_hooks
 if TYPE_CHECKING:
     from ._prompt_runtime import NativePlanGeneration, RunOutputType, _PromptRuntime
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 __all__ = ("_PromptModelRuntime",)
 

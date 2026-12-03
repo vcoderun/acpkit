@@ -3,7 +3,7 @@ from __future__ import annotations as _annotations
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from inspect import isawaitable
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from langgraph.graph.state import CompiledStateGraph
 
@@ -14,6 +14,7 @@ __all__ = (
     "FactoryGraphSource",
     "GraphFactory",
     "GraphSource",
+    "GraphSessionLifecycle",
     "StaticGraphSource",
 )
 
@@ -29,6 +30,13 @@ class GraphFactory(Protocol):
 
 class GraphSource(Protocol):
     async def get_graph(self, session: AcpSessionContext) -> CompiledAgentGraph: ...
+
+
+@runtime_checkable
+class GraphSessionLifecycle(Protocol):
+    """Release source-owned resources when an ACP session is closed."""
+
+    async def close_session(self, session: AcpSessionContext) -> None: ...
 
 
 @dataclass(slots=True)

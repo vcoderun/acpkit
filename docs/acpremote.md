@@ -105,7 +105,7 @@ Expose an in-memory ACP agent on the remote host:
 ```python
 from acpremote import serve_acp
 
-server = await serve_acp(agent=my_acp_agent, host='127.0.0.1', port=8080)
+server = await serve_acp(agent=my_acp_agent, host="127.0.0.1", port=8080)
 await server.serve_forever()
 ```
 
@@ -115,8 +115,8 @@ Expose a stdio ACP command instead of an in-memory agent:
 from acpremote import serve_command
 
 server = await serve_command(
-    ['npx', '@zed-industries/codex-acp'],
-    host='127.0.0.1',
+    ["npx", "@zed-industries/codex-acp"],
+    host="127.0.0.1",
     port=8080,
 )
 await server.serve_forever()
@@ -128,7 +128,7 @@ Mirror a remote ACP endpoint back into a local stdio ACP server:
 from acp import run_agent
 from acpremote import connect_acp
 
-agent = connect_acp('ws://127.0.0.1:8080/acp/ws')
+agent = connect_acp("ws://127.0.0.1:8080/acp/ws")
 await run_agent(agent)
 ```
 
@@ -145,15 +145,24 @@ client-host passthrough model:
 from acpremote import TransportOptions, connect_acp
 
 agent = connect_acp(
-    'ws://127.0.0.1:8080/acp/ws',
-    options=TransportOptions(host_ownership='client_passthrough'),
+    "ws://127.0.0.1:8080/acp/ws",
+    options=TransportOptions(host_ownership="client_passthrough"),
 )
 ```
 
+Only filesystem and terminal capabilities are restricted by remote host ownership.
+Plan, elicitation, session notices, compaction, and subagent capabilities retain
+their negotiated values. Latency tracking also preserves callback forwarding.
+
+The proxy forwards SDK 1.1 session deletion and logout, as well as upstream
+optional archive, status, title, provider and MCP routes. An optional route still
+requires upstream support and its advertised capability; forwarding does not
+implement that capability for the upstream runtime.
+
 ## Typical End-To-End Flows
 
-ACP Python SDK 0.11 keeps the receiving `elicitation/create` route behind its
-unstable-protocol flag. Enable it on the client connection receiving the
+ACP Python SDK 1.1 marks `elicitation/create` and MCP callbacks as unstable.
+Enable unstable-protocol handling on the client connection receiving the
 request from the upstream agent. The sending agent does not need an agent-side
 flag merely to call `create_elicitation()` or `ask_choice()`. Capability
 negotiation remains separate: the receiving client must also advertise the
@@ -258,7 +267,7 @@ remote host instead of the local client machine.
 from acpremote import TransportOptions, connect_acp
 
 agent = connect_acp(
-    'ws://127.0.0.1:8080/acp/ws',
+    "ws://127.0.0.1:8080/acp/ws",
     options=TransportOptions(
         emit_latency_meta=True,
         emit_latency_projection=True,

@@ -103,13 +103,13 @@ from pydantic_acp import AdapterConfig, BlackBoxHarness, FileSessionStore
 
 harness = BlackBoxHarness.create(
     agent=my_agent,
-    config=AdapterConfig(session_store=FileSessionStore(tmp_path / 'sessions')),
+    config=AdapterConfig(session_store=FileSessionStore(tmp_path / "sessions")),
 )
 
 session = asyncio.run(harness.new_session(cwd=str(tmp_path)))
-response = asyncio.run(harness.prompt_text('Inspect the workspace.', session_id=session.session_id))
+response = asyncio.run(harness.prompt_text("Inspect the workspace.", session_id=session.session_id))
 
-assert response.stop_reason == 'end_turn'
+assert response.stop_reason == "end_turn"
 assert harness.agent_messages(session_id=session.session_id)
 ```
 
@@ -178,14 +178,14 @@ from pydantic_acp import AdapterConfig, BlackBoxHarness, FileSessionStore
 
 harness = BlackBoxHarness.create(
     agent_factory=build_agent,
-    config=AdapterConfig(session_store=FileSessionStore(tmp_path / 'sessions')),
+    config=AdapterConfig(session_store=FileSessionStore(tmp_path / "sessions")),
 )
 
 session = asyncio.run(harness.new_session(cwd=str(tmp_path)))
-harness.queue_permission_selected('allow_once')
-response = asyncio.run(harness.prompt_text('Write the workspace note.'))
+harness.queue_permission_selected("allow_once")
+response = asyncio.run(harness.prompt_text("Write the workspace note."))
 
-assert response.stop_reason == 'end_turn'
+assert response.stop_reason == "end_turn"
 assert harness.tool_updates(session_id=session.session_id)
 assert harness.agent_messages(session_id=session.session_id)
 
@@ -198,11 +198,11 @@ Smaller verified example from the harness test:
 
 ```python
 session = asyncio.run(harness.new_session(cwd=str(tmp_path)))
-harness.queue_permission_selected('allow_once')
-response = asyncio.run(harness.prompt_text('Write the workspace note.'))
+harness.queue_permission_selected("allow_once")
+response = asyncio.run(harness.prompt_text("Write the workspace note."))
 
-assert response.stop_reason == 'end_turn'
-assert harness.agent_messages(session_id=session.session_id) == ['done']
+assert response.stop_reason == "end_turn"
+assert harness.agent_messages(session_id=session.session_id) == ["done"]
 ```
 
 ### What It Is Not

@@ -4,9 +4,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Generic, TypeAlias, TypeVar
 
+from acp.exceptions import RequestError
 from acp.schema import (
     AcpMcpServer,
     HttpMcpServer,
+    InitialSessionConfigOption1,
+    InitialSessionConfigOption2,
     ListSessionsResponse,
     LoadSessionResponse,
     McpServerStdio,
@@ -17,6 +20,7 @@ from acp.schema import (
     SetSessionConfigOptionResponse,
     SetSessionModeResponse,
     SseMcpServer,
+    SystemPrompt,
     ToolCallStart,
 )
 from pydantic_ai import Agent as PydanticAgent
@@ -39,8 +43,8 @@ from ._session_runtime import _SessionRuntime
 from .prompts import PromptBlock, PromptInput, PromptRunOutcome
 from .session_surface import ConfigOption, SessionSurface
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 RunOutputType: TypeAlias = OutputSpec[Any]
 
@@ -440,11 +444,18 @@ class _SessionRuntimeDelegationMixin(Generic[AgentDepsT, OutputDataT]):
         additional_directories: list[str] | None = None,
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
+        | None = None,
         **kwargs: Any,
     ) -> NewSessionResponse:
         """Create a new ACP session rooted at the provided working directory."""
         del kwargs
-        return await self._session_runtime.new_session(cwd, additional_directories, mcp_servers)
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
+        return await self._session_runtime.new_session(
+            cwd, additional_directories, mcp_servers, system_prompt
+        )
 
     async def load_session(
         self,
@@ -453,15 +464,21 @@ class _SessionRuntimeDelegationMixin(Generic[AgentDepsT, OutputDataT]):
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
         additional_directories: list[str] | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
+        | None = None,
         **kwargs: Any,
     ) -> LoadSessionResponse | None:
         """Load a persisted ACP session and rebuild its visible surface."""
         del kwargs
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
         response = await self._session_runtime.load_session(
             cwd,
             session_id,
             mcp_servers,
             additional_directories,
+            system_prompt,
         )
         if response is None:
             return None
@@ -474,10 +491,15 @@ class _SessionRuntimeDelegationMixin(Generic[AgentDepsT, OutputDataT]):
         self,
         cwd: str | None = None,
         cursor: str | None = None,
+        archived: str | None = None,
         **kwargs: Any,
     ) -> ListSessionsResponse:
         """List persisted sessions visible from the current runtime."""
         del cursor, kwargs
+        if archived not in {None, "exclude", "include", "only"}:
+            raise RequestError.invalid_params({"archived": archived})
+        if archived == "only":
+            return ListSessionsResponse(sessions=[])
         return await self._session_runtime.list_sessions(cwd=cwd)
 
     async def resume_session(
@@ -487,15 +509,21 @@ class _SessionRuntimeDelegationMixin(Generic[AgentDepsT, OutputDataT]):
         additional_directories: list[str] | None = None,
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
+        | None = None,
         **kwargs: Any,
     ) -> ResumeSessionResponse:
         """Resume a session and replay the ACP-visible session surface."""
         del kwargs
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
         return await self._session_runtime.resume_session(
             session_id,
             cwd,
             additional_directories,
             mcp_servers,
+            system_prompt,
         )
 
     async def set_session_mode(

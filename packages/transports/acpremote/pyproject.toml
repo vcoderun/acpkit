@@ -3,7 +3,7 @@ name = "acpremote"
 dynamic = ["version"]
 description = "Generic remote WebSocket transport for ACP agents and clients."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.16"
 license = { text = "Apache 2.0" }
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -15,13 +15,13 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "agent-client-protocol==0.12.1",
-    "typing-extensions>=4.12.0",
-    "websockets>=15.0,<16.0",
+    "agent-client-protocol==1.1.0",
+    "typing-extensions>=4.16.0",
+    "websockets>=17.4,<18.0",
 ]
 
 [project.optional-dependencies]
-perf = ["uvloop>=0.21.0; platform_system != 'Windows'"]
+perf = ["uvloop>=0.23.0; platform_system != 'Windows'"]
 
 [project.urls]
 Homepage = "https://vcoderun.github.io/acpkit/acpremote/"

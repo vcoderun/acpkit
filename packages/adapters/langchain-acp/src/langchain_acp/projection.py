@@ -3,7 +3,7 @@ from __future__ import annotations as _annotations
 import ast
 import json
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -12,12 +12,15 @@ from acp.schema import (
     FileEditToolCallContent,
     TerminalToolCallContent,
     TextContentBlock,
+    ToolCallContentSession,
     ToolCallLocation,
     ToolCallProgress,
     ToolCallStart,
     ToolCallStatus,
     ToolKind,
 )
+
+from ._content import project_media_content
 
 __all__ = (
     "BrowserProjectionMap",
@@ -140,7 +143,13 @@ class ToolClassifier(Protocol):
 @dataclass(slots=True, frozen=True, kw_only=True)
 class ToolProjection:
     content: (
-        list[ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent] | None
+        list[
+            ContentToolCallContent
+            | FileEditToolCallContent
+            | TerminalToolCallContent
+            | ToolCallContentSession
+        ]
+        | None
     ) = None
     locations: list[ToolCallLocation] | None = None
     status: ToolCallStatus | None = None
@@ -224,6 +233,10 @@ class DefaultToolClassifier:
     def classify(self, tool_name: str, raw_input: Any = None) -> ToolKind:
         del raw_input
         normalized = tool_name.lower()
+        if normalized == "delete":
+            return "delete"
+        if normalized == "compact_conversation":
+            return "think"
         if normalized in _DEFAULT_WEB_SEARCH_TOOL_NAMES:
             return "search"
         if normalized in _DEFAULT_WEB_FETCH_TOOL_NAMES:
@@ -293,7 +306,10 @@ class FileSystemProjectionMap:
             if command is None:
                 return None
             content: list[
-                ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent
+                ContentToolCallContent
+                | FileEditToolCallContent
+                | TerminalToolCallContent
+                | ToolCallContentSession
             ] = [ContentToolCallContent(type="content", content=_text_block(command))]
             risk_note = _command_risk_note(command)
             if risk_note is not None:
@@ -371,7 +387,10 @@ class FileSystemProjectionMap:
             )
         if tool_name in self._execute_tool_names():
             content: list[
-                ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent
+                ContentToolCallContent
+                | FileEditToolCallContent
+                | TerminalToolCallContent
+                | ToolCallContentSession
             ] = []
             terminal_id = _terminal_id(raw_output)
             if terminal_id is not None:
@@ -1008,7 +1027,32 @@ class DeepAgentsProjectionMap:
         cwd: Path | None = None,
         raw_input: Any = None,
     ) -> ToolProjection | None:
-        return self.base.project_start(tool_name, cwd=cwd, raw_input=raw_input)
+        if tool_name == "compact_conversation":
+            return ToolProjection(title="Compact conversation")
+        if tool_name == "delete" and _is_string_keyed_object_dict(raw_input):
+            path = _first_string(raw_input, ("file_path",))
+            if path is not None:
+                return ToolProjection(
+                    title=f"Delete `{path}`", locations=[ToolCallLocation(path=path)]
+                )
+        if tool_name == "task" and _is_string_keyed_object_dict(raw_input):
+            agent_type = _first_string(raw_input, ("subagent_type",))
+            description = _first_string(raw_input, ("description",))
+            return ToolProjection(
+                title=f"Delegate to {agent_type}" if agent_type else "Delegate task",
+                content=(
+                    [ContentToolCallContent(content=_text_block(description))]
+                    if description is not None
+                    else None
+                ),
+            )
+        projected = self.base.project_start(tool_name, cwd=cwd, raw_input=raw_input)
+        if projected is not None and tool_name == "read_file" and isinstance(raw_input, dict):
+            offset = raw_input.get("offset")
+            path = _first_string(raw_input, ("file_path",))
+            if isinstance(offset, int) and not isinstance(offset, bool) and offset >= 0 and path:
+                return replace(projected, locations=[ToolCallLocation(path=path, line=offset + 1)])
+        return projected
 
     def project_progress(
         self,
@@ -1020,6 +1064,20 @@ class DeepAgentsProjectionMap:
         serialized_output: str,
         status: ToolCallStatus,
     ) -> ToolProjection | None:
+        media = project_media_content(raw_output)
+        if media is not None:
+            return ToolProjection(
+                content=list(media), locations=extract_tool_call_locations(raw_input) or None
+            )
+        if tool_name in {"delete", "task", "compact_conversation"}:
+            started = self.project_start(tool_name, cwd=cwd, raw_input=raw_input)
+            return ToolProjection(
+                title=started.title if started is not None else None,
+                locations=started.locations if started is not None else None,
+                content=[ContentToolCallContent(content=_text_block(serialized_output))]
+                if serialized_output
+                else None,
+            )
         return self.base.project_progress(
             tool_name,
             cwd=cwd,
@@ -1142,6 +1200,7 @@ def build_tool_start_update(
     return ToolCallStart(
         session_update="tool_call",
         tool_call_id=tool_call_id,
+        name=tool_name,
         title=(projected.title if projected is not None else None) or tool_name,
         kind=classifier.classify(tool_name, raw_input),
         locations=(
@@ -1184,6 +1243,7 @@ def build_tool_progress_update(
     return ToolCallProgress(
         session_update="tool_call_update",
         tool_call_id=tool_call_id,
+        name=tool_name,
         title=projected.title if projected is not None else None,
         kind=classifier.classify(tool_name, raw_input),
         locations=(
@@ -1212,7 +1272,10 @@ def _merge_tool_projections(
     projections: Iterable[ToolProjection | None],
 ) -> ToolProjection | None:
     merged_content: list[
-        ContentToolCallContent | FileEditToolCallContent | TerminalToolCallContent
+        ContentToolCallContent
+        | FileEditToolCallContent
+        | TerminalToolCallContent
+        | ToolCallContentSession
     ] = []
     merged_locations: list[ToolCallLocation] = []
     merged_title: str | None = None

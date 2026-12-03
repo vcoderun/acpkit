@@ -3,16 +3,19 @@ from __future__ import annotations as _annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from acp.exceptions import RequestError
 from acp.interfaces import Agent as AcpAgent
 from acp.schema import (
     AgentMessageChunk,
     AllowedOutcome,
+    AuthAccount,
     CreateElicitationResponse,
     CreateTerminalResponse,
     DeniedOutcome,
     ElicitationMode,
     EnvVariable,
     KillTerminalResponse,
+    MessageMcpResponse,
     PermissionOption,
     ReadTextFileResponse,
     ReleaseTerminalResponse,
@@ -35,6 +38,28 @@ class UpdateRecord:
 @dataclass(slots=True, kw_only=True)
 class RecordingACPClient:
     updates: list[UpdateRecord] = field(default_factory=list)
+    auth_updates: list[tuple[str, list[AuthAccount] | None]] = field(default_factory=list)
+
+    async def mcp_message(
+        self,
+        server_id: str,
+        request_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        session_id: str | None = None,
+        tool_call_id: str | None = None,
+        **kwargs: Any,
+    ) -> MessageMcpResponse:
+        raise RequestError.method_not_found("mcp/message")
+
+    async def auth_status_update(
+        self,
+        state: str,
+        accounts: list[AuthAccount] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        self.auth_updates.append((state, accounts))
+
     permission_option_ids: list[tuple[str, list[str], ToolCallUpdate]] = field(default_factory=list)
     permission_option_names: list[tuple[str, list[str], ToolCallUpdate]] = field(
         default_factory=list,

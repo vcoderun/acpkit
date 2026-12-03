@@ -10,13 +10,14 @@ Supported lifecycle operations:
 - fork session
 - resume session
 - close session
+- delete session
 
 This is not transport bookkeeping. Session state affects graph rebuilds,
 projection behavior, plan state, and config surface.
 
-## ACP 0.12 Session Contract
+## ACP v1 Session Contract
 
-`langchain-acp` targets ACP Python SDK `0.12.1` and schema v1.19. The adapter uses
+`langchain-acp` targets ACP Python SDK `1.1.0` and schema v1.35.0. The adapter uses
 `session/set_config_option` for model and mode selection; the removed
 `session/set_model` RPC is not sent on the wire. Config options are emitted
 only when the client advertises `session.configOptions`, and boolean options
@@ -25,7 +26,9 @@ also require `session.configOptions.boolean`.
 `AdapterConfig(plan_update_mode="full")` remains the default. Set
 `plan_update_mode="content"` only when incremental plan reconciliation is
 useful: the adapter emits `plan_update` and `plan_removed` when the client
-advertises `plan`, otherwise it safely falls back to the full `plan` update.
+advertises `plan`, otherwise it safely falls back to the full `plan` update. `markdown` sends
+the stored Markdown plan; `auto` prefers Markdown when available. An optional absolute
+`plan_markdown_path` supplies the backing file path without replacing the inline content.
 
 ## SessionStore
 
@@ -48,6 +51,7 @@ Stored session state includes:
 - session-local mode id
 - config values
 - plan state
+- client system prompt
 
 `FileSessionStore` persists those values as local JSON files. File-backed session ids are restricted
 to ASCII letters, digits, `_`, and `-`, with a 128-character limit, so a client-supplied session id
@@ -68,10 +72,10 @@ session input without losing them across reconnects.
 
 ## ACP-Transport MCP Descriptors
 
-ACP 0.12 accepts an `AcpMcpServer` descriptor during session creation. The
+ACP accepts an `AcpMcpServer` descriptor during session creation. The
 adapter preserves it in session state and exposes it through `/mcp-servers`,
-but does not create a connection or advertise `McpCapabilities.acp`: the ACP
-Python SDK has no public MCP router for that transport.
+but does not create a connection or advertise `McpCapabilities.acp`. The adapter does not
+implement the SDK's experimental stateless MCP-over-ACP router.
 
 ```python
 from acp.schema import AcpMcpServer
@@ -139,6 +143,44 @@ LangChain session lifecycle is tied to graph ownership:
 If session state should change the upstream graph, use `graph_factory=` or a
 custom `GraphSource`.
 
+### Client System Prompts
+
+Enable `AdapterConfig(allow_system_prompt=True)` only with a factory or custom source that
+honors the session prompt. Pass `session.render_system_prompt(default_instructions)` to
+`create_agent(system_prompt=...)` or `create_deep_agent(system_prompt=...)`. The helper appends
+the client's text or replaces the defaults for `override`; unsupported modes and non-text
+blocks are rejected before changing session state. The typed prompt persists across reloads.
+
+### Notices And Compaction
+
+`await session.emit_notice("Retrying", severity="warning")` sends a live notification only
+when the client advertises `session.notices`. Notices are excluded from transcript replay.
+`await session.emit_compaction("compact-1", "completed", summary=[TextContentBlock(text="...")])`
+reports actual compaction only when `session.compaction` is advertised and retains the update
+for replay. Both methods return whether an update was sent.
+
+DeepAgents summary events are mapped automatically from their real summarization state.
+Repeated updates carrying the same summary are deduplicated per session.
+
+### DeepAgents Child Sessions
+
+When a client advertises `subagents`, completed DeepAgents `task` calls with a real checkpoint
+namespace announce a child session and attach its session reference to the tool result.
+Loading the parent replays the child association and retained actual LangGraph checkpoint
+history to a client that supports subagents. Child sessions are excluded from the top-level
+session list. Client-initiated child loading, resuming, prompting, closing, and deleting are
+rejected; loading and resuming would attach a runtime and are not read-only operations.
+A source must retain its graph checkpointer for child history to remain available.
+
+### Closing And Resource Ownership
+
+`session/close` cancels active graph work and waits for its cleanup while retaining session
+history for later loading or resuming. A custom source can implement `GraphSessionLifecycle.close_session(session)` to release
+resources it owns. The adapter does not close shared application resources implicitly.
+`session/delete` additionally removes the selected session, child-session records, and any
+adapter-owned checkpoint history. Deletion is idempotent for unknown session IDs; an external
+checkpoint backend remains application-owned.
+
 ## Example: Durable Session Store
 
 ```python
@@ -170,8 +212,14 @@ run_acp(graph_factory=graph_from_session, config=config)
 ## Fork And Resume Semantics
 
 Forking clones the persisted ACP session state into a new session id and new
-`cwd`. Resuming keeps the original session identity and reloads the persisted
-state.
+`cwd`, and copies the graph's latest completed checkpoint through public LangGraph APIs.
+Forking while graph work is pending or interrupted is rejected rather than creating an
+unresumable branch. Resuming keeps the original session identity and reloads the persisted state.
+
+Graphs without an application-provided checkpointer share an adapter-owned in-memory
+checkpointer keyed by session ID. This retains actual model history across factory rebuilds
+and prompt turns. Persisted ACP transcripts do not replace a durable graph checkpointer:
+provide one in the graph factory when graph execution state must survive a process restart.
 
 Use:
 

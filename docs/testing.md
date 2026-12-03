@@ -4,6 +4,9 @@ ACP Kit is tested primarily at the public behavior boundary, not by deeply mocki
 
 That matters for an adapter: correctness lives in session behavior, ACP updates, approvals, plan state, and tool projection more than in any one private helper.
 
+Warnings fail tests by default. Compatibility tests explicitly assert expected
+deprecations with `pytest.warns`; resource warnings must be fixed at their owner.
+
 ## What The Suite Covers
 
 The adapter suites cover both runtime families:
@@ -49,7 +52,7 @@ make check-pydantic-ai-matrix
 ```
 
 This runs the Pydantic adapter runtime tests and type checks independently
-against Pydantic AI 2.9.0 through 2.66.0. The same matrix runs
+against Pydantic AI 2.78.0 with Harness 0.78.0. The same matrix runs
 in CI. Add a version only after both parts pass.
 
 LangChain stack compatibility checks:
@@ -58,9 +61,19 @@ LangChain stack compatibility checks:
 make check-langchain-stack
 ```
 
-This runs the LangChain adapter tests and type checks with LangChain 1.4.7, LangGraph 1.2.18, and
-DeepAgents 0.7.32 in one resolver environment. The suite constructs a real DeepAgents graph and
+This runs the LangChain adapter tests and type checks with LangChain 1.5.2, LangGraph 1.2.25, and
+DeepAgents 0.7.44 in one resolver environment. The suite constructs a real DeepAgents graph and
 checks its ACP lifecycle and built-in tool projections.
+
+Audit the lockfile's dependencies against published security advisories:
+
+```bash
+make check-security
+```
+
+The audit exports the locked graph with hashes and does not resolve or install
+alternative dependency versions. Workspace source packages are excluded from the
+registry audit. The same check runs in CI.
 
 Branch coverage for the adapter packages:
 
@@ -88,11 +101,11 @@ make check-coverage
 Focused adapter suites:
 
 ```bash
-python3.11 -B -m pytest tests/pydantic tests/test_acpkit_cli.py -q
+uv run --extra dev pytest tests/pydantic tests/test_acpkit_cli.py -q
 ```
 
 ```bash
-python3.11 -B -m pytest tests/langchain tests/test_native_langchain_agent.py -q
+uv run --extra dev pytest tests/langchain tests/test_native_langchain_agent.py -q
 ```
 
 ## Test Style

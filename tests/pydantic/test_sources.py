@@ -1,7 +1,7 @@
 from __future__ import annotations as _annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Generator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 
 import pytest
@@ -314,7 +314,7 @@ def test_agent_source_can_own_prompt_scope_history_and_session_close(tmp_path: P
             self,
             session: AcpSessionContext,
             agent: Agent[None, str],
-        ) -> Iterator[None]:
+        ) -> Generator[None]:
             nonlocal scope_active
             del session, agent
             assert not scope_active
@@ -366,7 +366,7 @@ def test_agent_source_can_own_prompt_scope_history_and_session_close(tmp_path: P
     assert len(observed_messages) == 2
     assert "first prompt" not in repr(observed_messages[1])
     assert closed_sessions == [session.session_id]
-    assert store.get(session.session_id) is None
+    assert store.get(session.session_id) is not None
 
 
 def test_agent_source_can_emit_persisted_session_updates(tmp_path: Path) -> None:
@@ -390,7 +390,7 @@ def test_agent_source_can_emit_persisted_session_updates(tmp_path: Path) -> None
             self,
             session: AcpSessionContext,
             agent: Agent[None, str],
-        ) -> AsyncIterator[None]:
+        ) -> AsyncGenerator[None]:
             del agent
             await session.emit_update(
                 ToolCallProgress(
@@ -458,7 +458,7 @@ def test_agent_source_can_resolve_nested_approval_with_session_policy(tmp_path: 
             self,
             session: AcpSessionContext,
             agent: Agent[None, str],
-        ) -> AsyncIterator[None]:
+        ) -> AsyncGenerator[None]:
             del agent
             requests = DeferredToolRequests(
                 approvals=[
@@ -536,7 +536,7 @@ def test_prompts_for_one_session_are_serialized_before_source_lookup(tmp_path: P
             self,
             session: AcpSessionContext,
             agent: Agent[None, str],
-        ) -> AsyncIterator[None]:
+        ) -> AsyncGenerator[None]:
             nonlocal active_scopes, max_active_scopes
             del session, agent
             active_scopes += 1
@@ -646,7 +646,7 @@ def test_close_cancels_active_prompt_and_rejects_queued_prompt(tmp_path: Path) -
             await second
         assert source_closed.is_set()
         assert model_calls == 1
-        assert store.get(session.session_id) is None
+        assert store.get(session.session_id) is not None
         assert session.session_id not in adapter._prompt_locks
 
     asyncio.run(scenario())
@@ -811,7 +811,7 @@ def test_provider_backed_fork_preserves_session_state(tmp_path: Path) -> None:
     ]
 
 
-def test_close_session_removes_session_from_listing(tmp_path: Path) -> None:
+def test_close_session_preserves_history_until_explicit_delete(tmp_path: Path) -> None:
     adapter = create_acp_agent(
         agent=Agent(TestModel(custom_output_text="done")),
         config=AdapterConfig(session_store=MemorySessionStore()),
@@ -831,8 +831,10 @@ def test_close_session_removes_session_from_listing(tmp_path: Path) -> None:
 
     assert close_response is not None
     assert [item.session_id for item in listed_before_close.sessions] == [session.session_id]
-    assert listed_after_close.sessions == []
-    assert load_after_close is None
+    assert [item.session_id for item in listed_after_close.sessions] == [session.session_id]
+    assert load_after_close is not None
+    asyncio.run(adapter.delete_session(session_id=session.session_id))
+    assert asyncio.run(adapter.list_sessions()).sessions == []
 
 
 def test_load_session_can_skip_history_replay(tmp_path: Path) -> None:

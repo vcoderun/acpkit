@@ -1,7 +1,7 @@
 from __future__ import annotations as _annotations
 
 from dataclasses import dataclass
-from typing import Final, Generic, Literal, TypeVar, cast
+from typing import Final, Generic, Literal, TypeVar
 
 from acp.schema import SessionConfigOptionSelect, SessionConfigSelectOption, SessionMode
 from pydantic_ai.capabilities import PrepareOutputTools, PrepareTools
@@ -248,7 +248,7 @@ class PrepareToolsBridge(BufferedCapabilityBridge, Generic[AgentDepsT]):
             isinstance(configured_value, str)
             and configured_value in _PLAN_GENERATION_CONFIG_OPTIONS
         ):
-            return cast("PlanGenerationType", configured_value)
+            return configured_value
         return self.default_plan_generation_type
 
     def uses_tool_plan_generation(self, session: AcpSessionContext) -> bool:
