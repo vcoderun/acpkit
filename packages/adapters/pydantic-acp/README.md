@@ -605,5 +605,6 @@ conversation IDs, current retry feedback parts, and the `run_stream_events()` li
 
 Harness-backed filesystem, shell, and CodeMode bridges are validated against
 `pydantic-ai-harness[code-mode]==0.78.0` using its public capability imports.
-Harness 0.66.0 requires `pydantic-ai-slim==2.66.0`; the core adapter itself
-remains compatible with Pydantic AI 2.9.0 through 2.66.0.
+Harness 0.78.0 requires `pydantic-ai-slim==2.78.0`; the core adapter requires
+Pydantic AI 2.78.0 or later within the 2.x series. The compatibility gate
+validates Pydantic AI 2.78.0 and Harness 0.78.0 together.
