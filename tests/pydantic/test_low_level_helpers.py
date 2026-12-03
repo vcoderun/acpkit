@@ -8,7 +8,6 @@ from typing import Any, cast
 
 import pytest
 from acp.exceptions import RequestError
-from acp.helpers import text_block
 from acp.schema import (
     AllowedOutcome,
     AudioContentBlock,
@@ -117,6 +116,7 @@ from pydantic_acp.session.store import (
     _store_child_path,
 )
 from pydantic_ai import Agent, ModelRequest, ModelResponse, RunUsage, TextPart
+from pydantic_ai.exceptions import PydanticAIDeprecationWarning
 from pydantic_ai.messages import (
     AudioUrl,
     BinaryContent,
@@ -883,7 +883,7 @@ def test_prompt_history_covers_cancelled_resource_and_blank_text_edges() -> None
 
 
 def test_prompt_to_input_keeps_text_only_prompt_as_string() -> None:
-    prompt = [text_block("first"), text_block("second")]
+    prompt = [TextContentBlock(text="first"), TextContentBlock(text="second")]
 
     prompt_input = prompt_to_input(prompt)
 
@@ -1001,7 +1001,7 @@ def test_session_state_round_trips_and_rejects_invalid_payloads(tmp_path: Path) 
     update = StoredSessionUpdate.from_update(
         UserMessageChunk(
             session_update="user_message_chunk",
-            content=text_block("hello"),
+            content=TextContentBlock(text="hello"),
             message_id="msg-1",
         ),
     )
@@ -1300,9 +1300,9 @@ def test_projection_helpers_handle_fallback_and_edge_paths(
     assert _preserve_file_diff_content(
         known_start=known_start,
         projection=ToolProjection(
-            content=[ContentToolCallContent(type="content", content=text_block("x"))],
+            content=[ContentToolCallContent(type="content", content=TextContentBlock(text="x"))],
         ),
-    ) == [ContentToolCallContent(type="content", content=text_block("x"))]
+    ) == [ContentToolCallContent(type="content", content=TextContentBlock(text="x"))]
     assert (
         _preserve_file_diff_content(
             known_start=known_start,
@@ -1318,7 +1318,9 @@ def test_projection_helpers_handle_fallback_and_edge_paths(
                 title="write_file",
                 kind="edit",
                 status="in_progress",
-                content=[ContentToolCallContent(type="content", content=text_block("x"))],
+                content=[
+                    ContentToolCallContent(type="content", content=TextContentBlock(text="x"))
+                ],
             ),
             projection=ToolProjection(content=known_start.content),
         )
@@ -1372,11 +1374,12 @@ def test_projection_helpers_handle_fallback_and_edge_paths(
     )
     assert "Status: success" in success_content[0].content.text
 
-    retry = RetryPromptPart(
-        tool_name="write_file",
-        tool_call_id="1",
-        content="try again",
-    )
+    with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+        retry = RetryPromptPart(
+            tool_name="write_file",
+            tool_call_id="1",
+            content="try again",
+        )
     progress = build_tool_progress_update(
         retry,
         classifier=DefaultToolClassifier(),
@@ -1386,6 +1389,8 @@ def test_projection_helpers_handle_fallback_and_edge_paths(
     )
     assert progress.status == "failed"
 
+    with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+        retry_without_tool = RetryPromptPart("retry", tool_name=None)
     duplicate_updates = build_tool_updates(
         [
             ModelResponse(
@@ -1394,7 +1399,7 @@ def test_projection_helpers_handle_fallback_and_edge_paths(
             ModelRequest(
                 parts=[
                     ToolReturnPart("final_result", "done"),
-                    RetryPromptPart("retry", tool_name=None),
+                    retry_without_tool,
                 ],
             ),
         ],

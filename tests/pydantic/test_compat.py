@@ -72,7 +72,7 @@ def test_root_capability_and_override_helpers_handle_missing_and_present_private
     assert root_capability(agent) is capability
     assert root_capability_override(agent) is override
     assert type(override_value).__name__ == "_CapabilityOverrideValue"
-    assert cast("Any", override_value).value is capability
+    assert cast("Any", override_value).value == (capability, frozenset())
 
     cast("Any", agent)._root_capability = "wrong"
     cast("Any", agent)._override_root_capability = "wrong"

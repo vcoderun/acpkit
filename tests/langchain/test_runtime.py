@@ -912,7 +912,7 @@ def test_deepagents_projection_matches_builtin_tool_schemas() -> None:
 
     assert read_start is not None
     assert read_start.title == "Read `/workspace/notes.md`"
-    assert read_start.locations == [ToolCallLocation(path="/workspace/notes.md")]
+    assert read_start.locations == [ToolCallLocation(path="/workspace/notes.md", line=1)]
     assert write_start is not None
     assert write_start.title == "Write `/workspace/report.md`"
     assert write_start.locations == [ToolCallLocation(path="/workspace/report.md")]

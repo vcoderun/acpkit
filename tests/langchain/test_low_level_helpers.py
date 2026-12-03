@@ -51,6 +51,7 @@ from acp.schema import (
     ToolKind,
     UserMessageChunk,
 )
+from langchain.agents import create_agent
 from langchain_acp import (
     AdapterConfig,
     AdapterModel,
@@ -3353,7 +3354,12 @@ def test_langchain_adapter_lifecycle_replay_and_helper_paths(tmp_path: Path) -> 
         available_models=[AdapterModel(model_id="gpt-5", name="GPT-5")],
         available_modes=[SessionMode(id="ask", name="Ask")],
     )
-    adapter = _make_adapter(config=config)
+    adapter = create_acp_agent(
+        graph=create_agent(
+            model=GenericFakeChatModel(messages=iter([])), tools=[], name=config.agent_name
+        ),
+        config=config,
+    )
     client = RecordingACPClient()
     adapter.on_connect(cast("AcpClient", client))
 
@@ -3449,6 +3455,8 @@ def test_langchain_adapter_lifecycle_replay_and_helper_paths(tmp_path: Path) -> 
     assert forked_session.mcp_servers[0]["type"] == "sse"
 
     asyncio.run(adapter.close_session(session_id=fork_response.session_id))
+    assert adapter._store.get(fork_response.session_id) is not None
+    asyncio.run(adapter.delete_session(session_id=fork_response.session_id))
     assert adapter._store.get(fork_response.session_id) is None
 
     asyncio.run(adapter.cancel(session_id=session_id))
@@ -3478,7 +3486,9 @@ def test_langchain_adapter_lifecycle_replay_and_helper_paths(tmp_path: Path) -> 
 def test_langchain_session_lifecycle_preserves_mcp_servers_when_omitted(
     tmp_path: Path,
 ) -> None:
-    adapter = _make_adapter()
+    adapter = create_acp_agent(
+        graph=create_agent(model=GenericFakeChatModel(messages=iter([])), tools=[]),
+    )
     server = McpServerStdio(name="stdio", command="python", args=["server.py"], env=[])
     created = asyncio.run(adapter.new_session(cwd=str(tmp_path), mcp_servers=[server]))
 

@@ -212,6 +212,7 @@ def test_sync_client_lite_preparation_and_auth_retry_limit(
 
         def reject(*args: Any, **kwargs: Any) -> Any:
             del args, kwargs
+            client._prepare_request(request)
             raise failure
 
         monkeypatch.setattr(OpenAI, "request", reject)

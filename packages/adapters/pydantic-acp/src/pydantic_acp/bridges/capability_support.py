@@ -2,18 +2,20 @@ from __future__ import annotations as _annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from inspect import signature
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Generic, Literal, TypeVar, cast
 from urllib.parse import urlparse
 
 import pydantic_ai.capabilities as pydantic_capabilities
-from acp.schema import ToolKind
+from acp.schema import TextContentBlock, ToolCallStart, ToolKind
 from pydantic_ai import ModelRequestContext
 from pydantic_ai.capabilities import (
     MCP,
     AbstractCapability,
+    CompactionRequest,
+    CompactionResult,
     ImageGeneration,
     IncludeToolReturnSchemas,
     PrefixTools,
@@ -40,8 +42,14 @@ from .base import BufferedCapabilityBridge, CapabilityBridge
 if TYPE_CHECKING:
     from pydantic_ai.models import KnownModelName, Model
     from pydantic_ai.native_tools import ImageGenerationTool, MCPServerTool
+    from pydantic_ai_harness.code_mode import (
+        CodeModeMount,
+        CodeModeOS,
+        CodeModeOSPolicy,
+        CodeModeResourceLimits,
+    )
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
 
 __all__ = (
     "AnthropicCompactionBridge",
@@ -231,12 +239,14 @@ class IncludeToolReturnSchemasBridge(CapabilityBridge, Generic[AgentDepsT]):
 @dataclass(slots=True, kw_only=True)
 class HarnessFileSystemBridge(CapabilityBridge, Generic[AgentDepsT]):
     root_dir: str | Path = "."
+    cwd: str | Path | None = None
     allowed_patterns: Sequence[str] = ()
     denied_patterns: Sequence[str] = ()
     read_only_patterns: Sequence[str] | None = None
     protected_patterns: Sequence[str] | None = None
     max_read_lines: int = 2000
     max_read_chars: int | None = 50_000
+    max_image_side: int | None = None
     max_list_results: int = 1000
     max_search_results: int = 200
     max_find_results: int = 200
@@ -253,7 +263,7 @@ class HarnessFileSystemBridge(CapabilityBridge, Generic[AgentDepsT]):
     def build_capability(self, session: AcpSessionContext) -> AbstractCapability[AgentDepsT]:
         del session
         try:
-            from pydantic_ai_harness.filesystem import FileSystem
+            from pydantic_ai_harness.file_system import FileSystem
         except ImportError as exc:
             raise _missing_harness_dependency() from exc
         kwargs: dict[str, Any] = {
@@ -274,6 +284,10 @@ class HarnessFileSystemBridge(CapabilityBridge, Generic[AgentDepsT]):
             "max_retries": self.max_retries,
         }
         read_only_patterns = self._resolved_read_only_patterns()
+        if self.cwd is not None:
+            kwargs["cwd"] = self.cwd
+        if self.max_image_side is not None:
+            kwargs["max_image_side"] = self.max_image_side
         if read_only_patterns is not None:
             kwargs["read_only_patterns"] = list(read_only_patterns)
         return cast("AbstractCapability[AgentDepsT]", FileSystem(**kwargs))
@@ -346,7 +360,7 @@ class HarnessFileSystemBridge(CapabilityBridge, Generic[AgentDepsT]):
             return "edit"
         if tool_name == "edit_file":
             return "edit"
-        if tool_name in {"list_directory", "search_files", "find_files"}:
+        if tool_name in {"list_directory", "search_files", "find_files", "list_files", "grep"}:
             return "search"
         return None
 
@@ -414,12 +428,14 @@ class HarnessShellBridge(CapabilityBridge, Generic[AgentDepsT]):
     persist_cwd: bool = False
     allow_interactive: bool = False
     env: Mapping[str, str] | None = None
+    secret_env: Mapping[str, str] | None = field(default=None, repr=False)
     denied_env_patterns: Sequence[str] = ()
     tools: Sequence[str] | None = None
     capability_id: str | None = None
     description: str | None = None
     defer_loading: bool = False
     max_file_bytes: int | None = None
+    max_log_bytes: int | None = 100_000_000
     tool_names: frozenset[str] = _DEFAULT_HARNESS_SHELL_TOOL_NAMES
     metadata_key: str | None = "harness_shell"
 
@@ -446,6 +462,12 @@ class HarnessShellBridge(CapabilityBridge, Generic[AgentDepsT]):
         }
         if self.denied_commands is not None:
             kwargs["denied_commands"] = list(self.denied_commands)
+        if self.cwd is not None:
+            kwargs["cwd"] = self.cwd
+        if self.secret_env is not None:
+            kwargs["secret_env"] = dict(self.secret_env)
+        if self.max_log_bytes != 100_000_000:
+            kwargs["max_log_bytes"] = self.max_log_bytes
         return cast("AbstractCapability[AgentDepsT]", Shell(**kwargs))
 
     def _effective_tool_names(self) -> frozenset[str]:
@@ -499,8 +521,14 @@ class HarnessShellBridge(CapabilityBridge, Generic[AgentDepsT]):
 class HarnessCodeModeBridge(CapabilityBridge, Generic[AgentDepsT]):
     tools: ToolSelector[AgentDepsT] = "all"
     max_retries: int = 3
-    os_access: Any = None
-    mount: Any = None
+    os_access: CodeModeOS | None = None
+    mount: CodeModeMount | None = None
+    os_policy: CodeModeOSPolicy | None = None
+    resource_limits: CodeModeResourceLimits | Literal["unlimited"] | None = None
+    max_tool_calls: int = 100
+    allow_final_output: bool = False
+    eager: bool = False
+    speculate: Sequence[str] | Literal["declared"] | None = None
     dynamic_catalog: bool = False
     capability_id: str | None = None
     description: str | None = None
@@ -521,6 +549,12 @@ class HarnessCodeModeBridge(CapabilityBridge, Generic[AgentDepsT]):
                 max_retries=self.max_retries,
                 os_access=self.os_access,
                 mount=self.mount,
+                os_policy=self.os_policy,
+                resource_limits=self.resource_limits,
+                max_tool_calls=self.max_tool_calls,
+                allow_final_output=self.allow_final_output,
+                eager=self.eager,
+                speculate=self.speculate,
                 dynamic_catalog=self.dynamic_catalog,
                 id=self.capability_id,
                 description=self.description,
@@ -788,6 +822,8 @@ class PrefixToolsBridge(CapabilityBridge, Generic[AgentDepsT]):
 
 @dataclass(slots=True, kw_only=True)
 class OpenAICompactionBridge(BufferedCapabilityBridge, Generic[AgentDepsT]):
+    stateless: bool | None = None
+    token_threshold: int | None = None
     message_count_threshold: int | None = None
     trigger: Callable[[list[ModelMessage]], bool] | None = None
     instructions: str | None = None
@@ -805,55 +841,80 @@ class OpenAICompactionBridge(BufferedCapabilityBridge, Generic[AgentDepsT]):
             def __init__(self) -> None:
                 OpenAICompaction.__init__(
                     self,
+                    stateless=bridge.stateless,
+                    token_threshold=bridge.token_threshold,
                     message_count_threshold=bridge.message_count_threshold,
                     trigger=bridge.trigger,
                 )
 
-            async def before_model_request(
+            async def compact_history(
                 self,
                 ctx: RunContext[Any],
-                request_context: ModelRequestContext,
-            ) -> ModelRequestContext:
-                if not _should_openai_compact(
-                    request_context.messages,
-                    trigger=self.trigger,
-                    message_count_threshold=self.message_count_threshold,
-                ):
-                    return request_context
-
-                event_id = bridge._record_started_event(
-                    session,
-                    title="Context Compaction",
-                    raw_input={
-                        "provider": "openai",
-                        "instructions": _json_string(bridge.instructions),
-                        "message_count": len(request_context.messages),
-                    },
-                )
-                try:
-                    updated_context = await OpenAICompaction.before_model_request(
-                        self,
-                        ctx,
-                        request_context,
+                request: CompactionRequest,
+            ) -> CompactionResult | None:
+                if not self.stateless:
+                    return None
+                event_id = bridge._next_event_id(session)
+                native = session.supports_compaction_updates()
+                if native:
+                    await session.emit_compaction(event_id, "in_progress")
+                else:
+                    bridge._append_updates(
+                        session,
+                        [
+                            ToolCallStart(
+                                tool_call_id=event_id,
+                                title="Context Compaction",
+                                kind="execute",
+                                status="in_progress",
+                                raw_input={
+                                    "provider": "openai",
+                                    "instructions": _json_string(bridge.instructions),
+                                    "message_count": len(request.messages),
+                                },
+                            )
+                        ],
                     )
+                try:
+                    result = await OpenAICompaction.compact_history(self, ctx, request)
                 except Exception as error:
+                    if native:
+                        await session.emit_compaction(event_id, "failed", error=str(error))
+                    else:
+                        bridge._record_progress_event(
+                            session,
+                            event_id=event_id,
+                            title="Context Compaction",
+                            status="failed",
+                            raw_output=f"Provider: openai\nStatus: failed\nError: {error}",
+                        )
+                    raise
+                if native:
+                    await session.emit_compaction(
+                        event_id,
+                        "completed" if result is not None else "cancelled",
+                        summary=[TextContentBlock(text=result.part.content)]
+                        if result is not None and result.part.content
+                        else None,
+                    )
+                else:
                     bridge._record_progress_event(
                         session,
                         event_id=event_id,
                         title="Context Compaction",
-                        status="failed",
-                        raw_output=f"Provider: openai\nStatus: failed\nError: {error}",
+                        status="completed",
+                        raw_output=_format_openai_compaction_output(
+                            ModelRequestContext(
+                                model=request.conversation_request.model,
+                                messages=result.messages
+                                if result is not None
+                                else request.messages,
+                                model_settings=request.conversation_request.settings,
+                                model_request_parameters=request.conversation_request.parameters,
+                            ),
+                        ),
                     )
-                    raise
-
-                bridge._record_progress_event(
-                    session,
-                    event_id=event_id,
-                    title="Context Compaction",
-                    status="completed",
-                    raw_output=_format_openai_compaction_output(updated_context),
-                )
-                return updated_context
+                return result
 
             @classmethod
             def get_serialization_name(cls) -> str | None:

@@ -1,6 +1,6 @@
 from __future__ import annotations as _annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
@@ -72,7 +72,7 @@ _ACTIVE_PLAN_CONTEXT: ContextVar[_BoundPlanContext | None] = ContextVar(
 def _bind_native_plan_context(
     runtime: _ActivePlanRuntime,
     session: AcpSessionContext,
-) -> Iterator[None]:
+) -> Generator[None]:
     token: Token[_BoundPlanContext | None] = _ACTIVE_PLAN_CONTEXT.set(
         _BoundPlanContext(runtime=runtime, session=session),
     )

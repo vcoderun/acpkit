@@ -195,7 +195,7 @@ DOC_PAGES: tuple[DocPage, ...] = (
     ),
     DocPage(
         section="Core Docs",
-        title="ACP 0.12 Web Transports",
+        title="ACP Web Transports",
         summary="Official Streamable HTTP and WebSocket deployment, client setup, session affinity, and the boundary with acpremote.",
         path="docs/web-transports.md",
     ),

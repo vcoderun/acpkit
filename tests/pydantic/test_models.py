@@ -786,13 +786,13 @@ def test_set_session_model_returns_none_without_model_support(tmp_path: Path) ->
 
     session = asyncio.run(adapter.new_session(cwd=str(tmp_path), mcp_servers=[]))
     response = asyncio.run(
-        adapter.set_session_model(model_id="openai:gpt-5", session_id=session.session_id),
+        adapter.set_session_model(model_id="openai:gpt-5.6-sol", session_id=session.session_id),
     )
     stored_session = session_store.get(session.session_id)
 
     assert response is not None
     assert stored_session is not None
-    assert stored_session.session_model_id == "openai:gpt-5"
+    assert stored_session.session_model_id == "openai:gpt-5.6-sol"
 
 
 def test_set_session_model_rejects_unknown_model_id(tmp_path: Path) -> None:

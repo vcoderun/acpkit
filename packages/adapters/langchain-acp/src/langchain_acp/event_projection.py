@@ -2,13 +2,16 @@ from __future__ import annotations as _annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol, TypeAlias, cast
 
 from acp.schema import (
     AgentMessageChunk,
     AgentPlanUpdate,
     ContentToolCallContent,
     SessionInfoUpdate,
+    SessionUpdateCompactionSummaryChunk,
+    SessionUpdateCompactionUpdate,
+    SessionUpdateNotice,
     TextContentBlock,
     ToolCallProgress,
     ToolCallStart,
@@ -17,9 +20,12 @@ from acp.schema import (
 
 from .session.state import JsonValue, SessionTranscriptUpdate
 
+EventProjectionUpdate: TypeAlias = SessionTranscriptUpdate | SessionUpdateNotice
+
 __all__ = (
     "CompositeEventProjectionMap",
     "EventProjectionMap",
+    "EventProjectionUpdate",
     "StructuredEventProjectionMap",
     "compose_event_projection_maps",
 )
@@ -31,7 +37,7 @@ class EventProjectionMap(Protocol):
     def project_event_payload(
         self,
         payload: JsonValue,
-    ) -> tuple[SessionTranscriptUpdate, ...] | None: ...
+    ) -> tuple[EventProjectionUpdate, ...] | None: ...
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -41,8 +47,8 @@ class CompositeEventProjectionMap:
     def project_event_payload(
         self,
         payload: JsonValue,
-    ) -> tuple[SessionTranscriptUpdate, ...] | None:
-        updates: list[SessionTranscriptUpdate] = []
+    ) -> tuple[EventProjectionUpdate, ...] | None:
+        updates: list[EventProjectionUpdate] = []
         for projection_map in self.maps:
             projected = projection_map.project_event_payload(payload)
             if projected is not None:
@@ -69,11 +75,11 @@ class StructuredEventProjectionMap:
     def project_event_payload(
         self,
         payload: JsonValue,
-    ) -> tuple[SessionTranscriptUpdate, ...] | None:
+    ) -> tuple[EventProjectionUpdate, ...] | None:
         event_payloads = _extract_event_payloads(payload, event_keys=self.event_keys)
         if event_payloads is None:
             return None
-        projected: list[SessionTranscriptUpdate] = []
+        projected: list[EventProjectionUpdate] = []
         for event_payload in event_payloads:
             projected_update = _event_payload_to_update(event_payload)
             if projected_update is not None:
@@ -110,11 +116,17 @@ def _extract_event_payloads(
 
 def _event_payload_to_update(
     payload: dict[str, JsonValue],
-) -> SessionTranscriptUpdate | None:
+) -> EventProjectionUpdate | None:
     normalized = _normalize_event_payload(payload)
     session_update = _resolve_session_update_kind(normalized)
     if session_update is None:
         return None
+    if session_update == "notice":
+        return SessionUpdateNotice.model_validate(normalized)
+    if session_update == "compaction_update":
+        return SessionUpdateCompactionUpdate.model_validate(normalized)
+    if session_update == "compaction_summary_chunk":
+        return SessionUpdateCompactionSummaryChunk.model_validate(normalized)
     if session_update == "agent_message_chunk":
         content = _normalize_text_content(normalized.get("content"))
         if content is None:
@@ -188,6 +200,9 @@ def _resolve_session_update_kind(payload: dict[str, JsonValue]) -> str | None:
     session_update = payload.get("sessionUpdate")
     if isinstance(session_update, str) and session_update in {
         "agent_message_chunk",
+        "notice",
+        "compaction_update",
+        "compaction_summary_chunk",
         "plan",
         "session_info_update",
         "tool_call",

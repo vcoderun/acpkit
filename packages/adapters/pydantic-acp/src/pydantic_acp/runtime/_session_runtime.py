@@ -20,12 +20,14 @@ from acp.schema import (
     SetSessionConfigOptionResponse,
     SetSessionModeResponse,
     SseMcpServer,
+    SystemPrompt,
 )
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai import models as pydantic_models
 from pydantic_ai.output import OutputSpec
 
 from ..agent_source import _close_agent_source_session
+from ..awaitables import resolve_value
 from ..models import AdapterModel, ModelOverride
 from ..providers import ModelSelectionState, ModeState
 from ..session.state import AcpSessionContext, JsonValue, SessionTranscriptUpdate, utc_now
@@ -41,8 +43,8 @@ if TYPE_CHECKING:
     from ..approvals import ApprovalResolution
     from .adapter import PydanticAcpAgent
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 RunOutputType: TypeAlias = OutputSpec[Any]
 
 __all__ = ("_SessionRuntime",)
@@ -61,8 +63,11 @@ class _SessionRuntime(Generic[AgentDepsT, OutputDataT]):
         additional_directories: list[str] | None = None,
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
     ) -> NewSessionResponse:
-        return await self._lifecycle.new_session(cwd, additional_directories, mcp_servers)
+        return await self._lifecycle.new_session(
+            cwd, additional_directories, mcp_servers, system_prompt
+        )
 
     async def load_session(
         self,
@@ -71,9 +76,10 @@ class _SessionRuntime(Generic[AgentDepsT, OutputDataT]):
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
         additional_directories: list[str] | None = None,
+        system_prompt: SystemPrompt | None = None,
     ) -> NewSessionResponse | None:
         return await self._lifecycle.load_session(
-            cwd, session_id, mcp_servers, additional_directories
+            cwd, session_id, mcp_servers, additional_directories, system_prompt
         )
 
     async def list_sessions(
@@ -107,12 +113,14 @@ class _SessionRuntime(Generic[AgentDepsT, OutputDataT]):
         additional_directories: list[str] | None = None,
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
     ) -> NewSessionResponse:
         return await self._lifecycle.fork_session(
             session_id,
             cwd,
             additional_directories,
             mcp_servers,
+            system_prompt,
         )
 
     async def resume_session(
@@ -122,15 +130,19 @@ class _SessionRuntime(Generic[AgentDepsT, OutputDataT]):
         additional_directories: list[str] | None = None,
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
     ) -> ResumeSessionResponse:
         return await self._lifecycle.resume_session(
             session_id,
             cwd,
             additional_directories,
             mcp_servers,
+            system_prompt,
         )
 
     async def close_session(self, session_id: str) -> bool:
+        if session_id in self._owner._closed_sessions:
+            return False
         prompt_lock = self._owner._prompt_lock(session_id)
         self._owner._closing_sessions.add(session_id)
         try:
@@ -145,10 +157,14 @@ class _SessionRuntime(Generic[AgentDepsT, OutputDataT]):
             async with prompt_lock:
                 session = self._owner._config.session_store.get(session_id)
                 if session is None:
+                    self._reject_child_operation(session_id)
                     return False
                 self._bind_session_client(session)
                 await _close_agent_source_session(self._owner._agent_source, session)
-                self._owner._config.session_store.delete(session_id)
+                for bridge in self._owner._config.capability_bridges:
+                    await resolve_value(bridge.close_session(session))
+                self._owner._config.session_store.save(session)
+                self._owner._closed_sessions.add(session_id)
                 return True
         finally:
             self._owner._closing_sessions.discard(session_id)
@@ -655,11 +671,23 @@ class _SessionRuntime(Generic[AgentDepsT, OutputDataT]):
             "url": server.url,
         }
 
-    def _require_session(self, session_id: str) -> AcpSessionContext:
+    def _require_session(self, session_id: str, *, allow_closed: bool = False) -> AcpSessionContext:
+        if not allow_closed and session_id in self._owner._closed_sessions:
+            raise RequestError.invalid_params({"sessionId": session_id})
         session = self._owner._config.session_store.get(session_id)
         if session is None:
             raise RequestError.invalid_params({"sessionId": session_id})
         return self._bind_session_client(session)
+
+    def _reject_child_operation(self, session_id: str) -> None:
+        for parent in self._owner._config.session_store.list_sessions():
+            if any(
+                update.kind == "subagent_update" and update.payload.get("sessionId") == session_id
+                for update in parent.transcript
+            ):
+                raise RequestError.invalid_params(
+                    {"sessionId": session_id, "reason": "child_session_operation_not_supported"}
+                )
 
     def _model_identity(self, model_value: ModelOverride | None) -> str | None:
         if isinstance(model_value, str):

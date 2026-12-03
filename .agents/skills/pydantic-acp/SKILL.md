@@ -158,9 +158,9 @@ Package entrypoint:
 
 ## Current Pydantic AI Compatibility
 
-`pydantic-acp` supports `pydantic-ai-slim>=2.9.0,<=2.36.0`. Do not restore
-Pydantic AI V1 or pre-2.9.0 compatibility, or widen the upper bound without running the
-runtime and type-check matrix:
+`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0`. The current tested baseline
+is 2.78.0. Do not claim compatibility with earlier or future untested releases;
+run the runtime and type-check gate when changing the baseline:
 
 ```bash
 make check-pydantic-ai-matrix
@@ -179,12 +179,14 @@ When working on this surface, remember:
 - keep the direct async-iterable fallback only for tests and compatibility fakes
 - `OpenAICompactionBridge` must not pass deprecated `instructions=` into upstream `OpenAICompaction`
 - Harness workspace, filesystem, shell, and CodeMode bridges are regression-tested against
-  `pydantic-ai-harness[code-mode]==0.66.0` through its public imports; include
+  `pydantic-ai-harness[code-mode]==0.78.0` through its public imports; include
   `HarnessLocalWorkspaceBridge` when filesystem or shell capabilities need a workspace, and do not
   duplicate unrelated Harness capabilities such as Memory or Guardrails in ACP Kit.
-- Harness 0.66.0 requires Pydantic AI 2.66.0; keep Harness
-  capability tests on the locked development version and use the core adapter
-  matrix for the full supported range.
+- Harness 0.78.0 requires Pydantic AI 2.78.0. It provides Agent capabilities, not a
+  separate Harness runtime object. Do not invent a new root CLI target family or install
+  Harness's `acp` extra, which still requires an older, incompatible ACP SDK.
+- Preserve Pydantic AI's FastMCP `<4.2.6` cap: 4.2.6 has an upstream stdio server
+  lifecycle regression. The current resolved compatible version is 4.2.5.
 
 ## Module Guide
 
@@ -385,7 +387,7 @@ correct home.
 from pydantic_ai import Agent
 from pydantic_acp import run_acp
 
-agent = Agent('openai:gpt-5')
+agent = Agent("openai:gpt-5")
 run_acp(agent=agent)
 ```
 
@@ -482,7 +484,7 @@ Use `travel_agent.py` for:
 
 Use `mock_harness_agent.py` for:
 
-- explicit `HarnessLocalWorkspaceBridge` ownership required by Harness 0.52
+- explicit `HarnessLocalWorkspaceBridge` ownership for workspace-backed capabilities
 - `pydantic-ai-harness` filesystem and shell capability bridges
 - optional CodeMode capability wiring through `--codemode`
 - bounded workspace behavior under `agent_demos/harness-agent/`
@@ -524,9 +526,9 @@ Stay in this skill when the main issue is:
 
 ## Guardrails
 
-### ACP 0.12 Protocol Rules
+### ACP SDK 1.1 Protocol Rules
 
-- Depend on `agent-client-protocol==0.12.1`; use `plan_id` and `server_id` in Python while
+- Depend on `agent-client-protocol==1.1.0` (protocol v1, schema v1.35.0); use `plan_id` and `server_id` in Python while
   preserving the `planId` and `serverId` wire aliases; do not reintroduce `ModelInfo` or
   wire-level `session/set_model` calls.
 - Preserve the no-provider defaults: no advertised auth methods, no-op
@@ -552,13 +554,12 @@ Stay in this skill when the main issue is:
   `AdapterConfig(plan_update_mode="content")` only when the client advertises
   `plan`; the runtime must fall back to full updates otherwise.
 - Accept and persist `AcpMcpServer` session payloads, but do not advertise ACP
-  MCP transport capability until the SDK exposes a public router.
-- For ACP 0.12 native web hosting, install `pydantic-acp[web]` and pass a fresh
+  MCP transport capability without implementing the SDK's stateless MCP routing contract.
+- For ACP native web hosting, install `pydantic-acp[web]` and pass a fresh
   `create_acp_agent(...)` result per connection to `acp.http.asgi.create_asgi_app`.
   Keep `acpremote` for its distinct proxy, auth, metadata, and host-ownership semantics.
-- Automatically authenticate only with `AuthMethodAgent`. Environment-variable
-  and terminal auth methods require client-owned setup before `authenticate`
-  can be called.
+- Automatically authenticate only with `AuthMethodAgent`. Terminal auth methods require
+  client-owned setup and must not be passed to `authenticate`; `EnvVarAuthMethod` was removed.
 - Unwrap only single-child groups whose message identifies an anyio TaskGroup;
   preserve unrelated exception groups and cancellation.
 

@@ -1,7 +1,7 @@
 from __future__ import annotations as _annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Lock
@@ -10,7 +10,7 @@ from weakref import WeakValueDictionary
 
 import httpx
 
-from .._event_loops import loop_has_stopped
+from .._event_loops import close_on_loop_shutdown, loop_has_stopped
 from .config import CodexAuthConfig
 from .errors import CodexAuthAccountMismatchError, CodexAuthRefreshError
 from .state import CodexAuthState, JsonValue, _extract_account_id
@@ -64,6 +64,7 @@ class CodexTokenManager:
     _http_client_loop: asyncio.AbstractEventLoop | None = field(
         default=None, init=False, repr=False
     )
+    _http_client_cleanup: AsyncGenerator[None] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._state = self.store.read_state()
@@ -78,16 +79,22 @@ class CodexTokenManager:
         return self._state.account_id
 
     async def close(self) -> None:
-        # A client whose loop has stopped cannot close its connections; they went with the loop.
+        # Bound clients are closed by shutdown_asyncgens before their loop stops.
         if self.owns_http_client and not loop_has_stopped(
             self._http_client_loop, asyncio.get_running_loop()
         ):
-            await self.http_client.aclose()
+            if self._http_client_cleanup is None:
+                await self.http_client.aclose()
+            else:
+                await self._http_client_cleanup.aclose()
 
-    def _http_client_on_current_loop(self) -> httpx.AsyncClient:
+    async def _http_client_on_current_loop(self) -> httpx.AsyncClient:
         loop = asyncio.get_running_loop()
         if self.owns_http_client and loop_has_stopped(self._http_client_loop, loop):
             self.http_client = create_auth_http_client(self.config)
+        if self.owns_http_client and self._http_client_loop is not loop:
+            self._http_client_cleanup = close_on_loop_shutdown(self.http_client)
+            await anext(self._http_client_cleanup)
         self._http_client_loop = loop
         return self.http_client
 
@@ -169,7 +176,8 @@ class CodexTokenManager:
         return deadline <= _now_utc() + self.config.refresh_margin
 
     async def _refresh_locked(self) -> CodexAuthState:
-        response = await self._http_client_on_current_loop().post(
+        client = await self._http_client_on_current_loop()
+        response = await client.post(
             f"{self.config.issuer}/oauth/token",
             content=str(
                 httpx.QueryParams(

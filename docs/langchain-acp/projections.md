@@ -122,6 +122,19 @@ Keeping them separate avoids two bad outcomes:
 - `grep`
 - `ls`
 - `execute`
+- `delete`
+- `task`
+- `compact_conversation`
+
+The preset preserves zero-based `read_file.offset` as a one-based ACP source location. Embedded
+image and audio result blocks remain typed media; external media URLs are not fetched by the
+projection layer. Tool starts and updates include the programmatic `name` independently of
+their human-readable title.
+
+LangChain standard reasoning blocks are emitted as `agent_thought_chunk` updates and retained
+for transcript replay. `StructuredEventProjectionMap` also accepts standard `notice`,
+`compaction_update`, and `compaction_summary_chunk` events; the runtime checks the negotiated
+client capabilities before sending them.
 
 Use it when a DeepAgents graph should preserve familiar ACP tool rendering
 without turning DeepAgents policy into the generic default.

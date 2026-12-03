@@ -36,9 +36,9 @@ _THINKING_OPTION_LABELS: Final[dict[str, str]] = {
 }
 
 
-@dataclass(slots=True, frozen=True, kw_only=True)
+@dataclass(slots=True, kw_only=True)
 class ThinkingBridge(CapabilityBridge):
-    metadata_key = "thinking"
+    metadata_key: str | None = "thinking"
 
     config_id: str = "thinking"
     config_name: str = "Thinking Effort"

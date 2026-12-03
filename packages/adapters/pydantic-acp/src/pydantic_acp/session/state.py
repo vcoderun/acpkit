@@ -17,6 +17,12 @@ from acp.schema import (
     ElicitationUrlRequestMode,
     ElicitationUrlSessionMode,
     SessionInfoUpdate,
+    SessionUpdateCompactionSummaryChunk,
+    SessionUpdateCompactionUpdate,
+    SessionUpdateNotice,
+    SessionUpdateSubagentUpdate,
+    SystemPrompt,
+    TextContentBlock,
     ToolCallProgress,
     ToolCallStart,
     UserMessageChunk,
@@ -30,6 +36,7 @@ from ..elicitation import (
     ElicitationChoice,
     _ask_choice,
 )
+from ..types import AgentPromptBlock
 
 if TYPE_CHECKING:
     from acp.interfaces import Client as AcpClient
@@ -40,7 +47,14 @@ if TYPE_CHECKING:
 JsonPrimitive: TypeAlias = None | bool | int | float | str
 JsonValue: TypeAlias = JsonPrimitive | list["JsonValue"] | dict[str, "JsonValue"]
 SessionTranscriptUpdate: TypeAlias = (
-    AgentMessageChunk | SessionInfoUpdate | ToolCallProgress | ToolCallStart | UserMessageChunk
+    AgentMessageChunk
+    | SessionInfoUpdate
+    | ToolCallProgress
+    | ToolCallStart
+    | UserMessageChunk
+    | SessionUpdateCompactionUpdate
+    | SessionUpdateCompactionSummaryChunk
+    | SessionUpdateSubagentUpdate
 )
 SessionTranscriptKind: TypeAlias = Literal[
     "agent_message_chunk",
@@ -48,6 +62,9 @@ SessionTranscriptKind: TypeAlias = Literal[
     "tool_call",
     "tool_call_update",
     "user_message_chunk",
+    "compaction_update",
+    "compaction_summary_chunk",
+    "subagent_update",
 ]
 SessionUpdateEmitter: TypeAlias = Callable[
     ["AcpSessionContext", SessionTranscriptUpdate],
@@ -64,6 +81,9 @@ _SESSION_UPDATE_MODELS: dict[str, type[BaseModel]] = {
     "tool_call": ToolCallStart,
     "tool_call_update": ToolCallProgress,
     "user_message_chunk": UserMessageChunk,
+    "compaction_update": SessionUpdateCompactionUpdate,
+    "compaction_summary_chunk": SessionUpdateCompactionSummaryChunk,
+    "subagent_update": SessionUpdateSubagentUpdate,
 }
 
 _TRANSCRIPT_KINDS: Final = frozenset(_SESSION_UPDATE_MODELS)
@@ -104,6 +124,12 @@ class StoredSessionUpdate:
             return ToolCallProgress.model_validate(self.payload)
         if self.kind == "user_message_chunk":
             return UserMessageChunk.model_validate(self.payload)
+        if self.kind == "compaction_update":
+            return SessionUpdateCompactionUpdate.model_validate(self.payload)
+        if self.kind == "compaction_summary_chunk":
+            return SessionUpdateCompactionSummaryChunk.model_validate(self.payload)
+        if self.kind == "subagent_update":
+            return SessionUpdateSubagentUpdate.model_validate(self.payload)
         assert_never(self.kind)
 
 
@@ -116,6 +142,7 @@ class AcpSessionContext:
     additional_directories: tuple[Path, ...] = ()
     title: str | None = None
     session_model_id: str | None = None
+    system_prompt: SystemPrompt | None = None
     message_history_json: str | None = None
     plan_markdown: str | None = None
     plan_entries: list[dict[str, JsonValue]] = field(default_factory=list)
@@ -144,6 +171,77 @@ class AcpSessionContext:
         if emitter is None:
             raise RequestError.invalid_request({"reason": "session_update_emitter_unavailable"})
         await emitter(self, update)
+
+    def render_system_prompt(self, default: str | None = None) -> str | None:
+        """Apply the negotiated client prompt when constructing a session agent."""
+        prompt = self.system_prompt
+        if prompt is None:
+            return default
+        text = "\n\n".join(
+            block.text for block in prompt.content if isinstance(block, TextContentBlock)
+        )
+        if prompt.mode == "override":
+            return text
+        return "\n\n".join(part for part in (default, text) if part)
+
+    async def emit_notice(
+        self,
+        title: str,
+        *,
+        description: str | None = None,
+        severity: Literal["info", "warning", "error"] = "info",
+    ) -> bool:
+        """Send a live notice without adding it to conversation history."""
+        capabilities = self.client_capabilities
+        if (
+            self.client is None
+            or capabilities is None
+            or capabilities.session is None
+            or capabilities.session.notices is None
+        ):
+            return False
+        await self.client.session_update(
+            session_id=self.session_id,
+            update=SessionUpdateNotice(title=title, description=description, severity=severity),
+        )
+        return True
+
+    def supports_compaction_updates(self) -> bool:
+        capabilities = self.client_capabilities
+        return (
+            capabilities is not None
+            and capabilities.session is not None
+            and capabilities.session.compaction is not None
+        )
+
+    async def emit_compaction(
+        self,
+        compaction_id: str,
+        status: Literal["in_progress", "completed", "failed", "cancelled"],
+        *,
+        summary: Sequence[AgentPromptBlock] | None = None,
+        error: str | None = None,
+    ) -> bool:
+        """Report actual context compaction to a capable connected client."""
+        if not self.supports_compaction_updates() or self.client is None:
+            return False
+        await self.emit_update(
+            SessionUpdateCompactionUpdate(
+                compaction_id=compaction_id,
+                status=status,
+                summary=list(summary) if summary is not None else None,
+                error=error,
+            )
+        )
+        return True
+
+    async def emit_subagent(self, update: SessionUpdateSubagentUpdate) -> bool:
+        """Report an application-owned child session without inventing capabilities."""
+        capabilities = self.client_capabilities
+        if self.client is None or capabilities is None or capabilities.subagents is None:
+            return False
+        await self.emit_update(update)
+        return True
 
     async def resolve_deferred_approvals(
         self,

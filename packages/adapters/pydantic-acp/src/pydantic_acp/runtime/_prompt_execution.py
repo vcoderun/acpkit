@@ -47,8 +47,8 @@ from .prompts import (
 if TYPE_CHECKING:
     from ._prompt_runtime import RunOutputType, _PromptRuntime
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 __all__ = ("_PromptExecution",)
 
@@ -209,6 +209,7 @@ class _PromptExecution(Generic[AgentDepsT, OutputDataT]):
             messages,
             known_starts=self.known_tool_call_starts(session),
             skip_providers=self._skip_compaction_providers(),
+            native=session.supports_compaction_updates(),
         ):
             await self._runtime._record_update(session, update)
         await self.record_bridge_updates(session, agent)
@@ -436,6 +437,7 @@ class _PromptExecution(Generic[AgentDepsT, OutputDataT]):
                 result.new_messages(),
                 known_starts=self.known_tool_call_starts(session),
                 skip_providers=self._skip_compaction_providers(),
+                native=session.supports_compaction_updates(),
             ):
                 await self._runtime._record_update(session, update)
             await self.record_bridge_updates(session, agent)

@@ -158,9 +158,9 @@ from pydantic_acp import HostAccessPolicy
 
 policy = HostAccessPolicy.strict()
 evaluation = policy.evaluate_path(
-    '../notes.txt',
-    session_cwd=Path('/workspace/app'),
-    workspace_root=Path('/workspace/app'),
+    "../notes.txt",
+    session_cwd=Path("/workspace/app"),
+    workspace_root=Path("/workspace/app"),
 )
 ```
 
@@ -187,8 +187,8 @@ Minimal example:
 
 ```python
 session = asyncio.run(harness.new_session(cwd=str(tmp_path)))
-harness.queue_permission_selected('allow_once')
-response = asyncio.run(harness.prompt_text('Write the workspace note.'))
+harness.queue_permission_selected("allow_once")
+response = asyncio.run(harness.prompt_text("Write the workspace note."))
 ```
 
 Read next:
@@ -207,13 +207,13 @@ Minimal example:
 from acpkit import CompatibilityManifest, SurfaceSupport
 
 manifest = CompatibilityManifest(
-    integration_name='workspace-agent',
-    adapter='pydantic-acp',
+    integration_name="workspace-agent",
+    adapter="pydantic-acp",
     surfaces={
-        'session.load': SurfaceSupport(
-            status='implemented',
-            owner='adapter',
-            mapping='FileSessionStore + load_session',
+        "session.load": SurfaceSupport(
+            status="implemented",
+            owner="adapter",
+            mapping="FileSessionStore + load_session",
         ),
     },
 )

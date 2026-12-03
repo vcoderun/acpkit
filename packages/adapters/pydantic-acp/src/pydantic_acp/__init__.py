@@ -30,10 +30,13 @@ from .bridges import (
     CapabilityBridge,
     EventEmissionMode,
     ExternalHookEventBridge,
+    HarnessAskUserBridge,
     HarnessCodeModeBridge,
     HarnessFileSystemBridge,
     HarnessLocalWorkspaceBridge,
+    HarnessPlanningBridge,
     HarnessShellBridge,
+    HarnessSubAgentsBridge,
     HistoryProcessorBridge,
     HistoryProcessorCallable,
     HistoryProcessorContextual,
@@ -89,8 +92,10 @@ from .extensions import (
     ContextualExtensionRouter,
     ExtensionContext,
     ExtensionRouter,
+    LogoutProvider,
 )
 from .factory import create_acp_model
+from .harness_projection import HarnessDelegationProjectionMap
 from .hook_projection import HookEvent, HookProjectionMap
 from .host import (
     ClientFilesystemBackend,
@@ -210,6 +215,7 @@ __all__ = (
     "ApprovalStateProvider",
     "AuthenticationMethod",
     "AuthenticationProvider",
+    "LogoutProvider",
     "AudioContentBlock",
     "BlackBoxHarness",
     "BlobResourceContents",
@@ -241,11 +247,15 @@ __all__ = (
     "FileSystemProjectionMap",
     "FilesystemBackend",
     "HarnessCodeModeBridge",
+    "HarnessAskUserBridge",
+    "HarnessDelegationProjectionMap",
     "HarnessCodeModeProjectionMap",
     "HarnessFileSystemBridge",
     "HarnessFileSystemProjectionMap",
     "HarnessLocalWorkspaceBridge",
     "HarnessShellBridge",
+    "HarnessPlanningBridge",
+    "HarnessSubAgentsBridge",
     "HarnessShellProjectionMap",
     "HistoryProcessorBridge",
     "HistoryProcessorCallable",

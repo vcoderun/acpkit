@@ -1,6 +1,6 @@
 from __future__ import annotations as _annotations
 
-from collections.abc import AsyncIterable, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterable, Awaitable, Callable, Generator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -121,7 +121,7 @@ def observe_agent_hooks(
     *,
     write_update: Callable[[SessionTranscriptUpdate], Awaitable[None]],
     projection_map: HookProjectionMap | None = None,
-) -> Iterator[None]:
+) -> Generator[None]:
     resolved_root_capability = _root_capability(agent)
     override_root = _override_root_capability(agent)
     if resolved_root_capability is None or override_root is None:

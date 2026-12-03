@@ -19,6 +19,7 @@ from .capability_support import (
     WebSearchBridge,
 )
 from .external_hooks import EventEmissionMode, ExternalHookEventBridge
+from .harness import HarnessAskUserBridge, HarnessPlanningBridge, HarnessSubAgentsBridge
 from .history_processor import (
     HistoryProcessorBridge,
     HistoryProcessorCallable,
@@ -45,9 +46,12 @@ __all__ = (
     "EventEmissionMode",
     "ExternalHookEventBridge",
     "HarnessCodeModeBridge",
+    "HarnessAskUserBridge",
     "HarnessFileSystemBridge",
     "HarnessLocalWorkspaceBridge",
     "HarnessShellBridge",
+    "HarnessPlanningBridge",
+    "HarnessSubAgentsBridge",
     "HistoryProcessorBridge",
     "HistoryProcessorCallable",
     "HistoryProcessorContextual",

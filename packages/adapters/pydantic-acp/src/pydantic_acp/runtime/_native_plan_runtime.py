@@ -20,8 +20,8 @@ from ._agent_state import (
 if TYPE_CHECKING:
     from .adapter import PydanticAcpAgent
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 _GET_PLAN_TOOL_NAME = "acp_get_plan"
 _SET_PLAN_TOOL_NAME = "acp_set_plan"

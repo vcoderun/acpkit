@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Generic, TypeAlias, TypeVar
 
-from acp.schema import PlanEntry, ToolCallStart
+from acp.schema import PlanEntry, ToolCallContentSession, ToolCallProgress, ToolCallStart
 from pydantic import BaseModel
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai import AgentRunResult
@@ -30,8 +30,8 @@ from .prompts import PromptBlock, PromptInput, PromptRunOutcome
 if TYPE_CHECKING:
     from .adapter import PydanticAcpAgent
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 RunOutputType: TypeAlias = OutputSpec[Any]
 
 __all__ = ("NativePlanGeneration", "TaskPlan", "_PromptRuntime")
@@ -64,10 +64,34 @@ class _PromptRuntime(Generic[AgentDepsT, OutputDataT]):
     async def _replay_transcript(self, session: AcpSessionContext) -> None:
         if not self._owner._config.replay_history_on_load or self._owner._client is None:
             return
+        capabilities = session.client_capabilities
+        supports_subagents = capabilities is not None and capabilities.subagents is not None
         for stored_update in session.transcript:
+            if (
+                stored_update.kind in {"compaction_update", "compaction_summary_chunk"}
+                and not session.supports_compaction_updates()
+            ):
+                continue
+            if stored_update.kind == "subagent_update" and not supports_subagents:
+                continue
+            update = stored_update.to_update()
+            if (
+                isinstance(update, ToolCallStart | ToolCallProgress)
+                and not supports_subagents
+                and update.content is not None
+            ):
+                update = update.model_copy(
+                    update={
+                        "content": [
+                            content
+                            for content in update.content
+                            if not isinstance(content, ToolCallContentSession)
+                        ]
+                    }
+                )
             await self._owner._client.session_update(
                 session_id=session.session_id,
-                update=stored_update.to_update(),
+                update=update,
             )
 
     async def _run_prompt(

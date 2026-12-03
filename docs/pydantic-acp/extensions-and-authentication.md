@@ -107,11 +107,7 @@ class ClientAwareExtensions:
             raise RequestError.method_not_found(method)
 
         return {
-            "clientName": (
-                context.client_info.name
-                if context.client_info is not None
-                else None
-            ),
+            "clientName": (context.client_info.name if context.client_info is not None else None),
             "protocolVersion": context.protocol_version,
         }
 
@@ -153,7 +149,9 @@ graph state, and private runtime helpers.
 - `authenticate(method_id)` executes the selected method and returns an
   optional `AuthenticateResponse`.
 
-Methods can be agent-managed, environment-variable based, or terminal based.
+Methods can be agent-managed or terminal based. The SDK removed the former
+`EnvVarAuthMethod`; credential acquisition now belongs to the chosen application
+or terminal flow rather than an environment-variable descriptor.
 The provider methods may be synchronous or asynchronous.
 
 ```python
@@ -162,9 +160,8 @@ import os
 from acp.exceptions import RequestError
 from acp.schema import (
     AuthenticateResponse,
-    AuthEnvVar,
+    AuthMethodAgent,
     ClientCapabilities,
-    EnvVarAuthMethod,
 )
 from pydantic_acp import AuthenticationMethod
 
@@ -176,12 +173,10 @@ class EnvironmentAuthenticationProvider:
     ) -> tuple[AuthenticationMethod, ...]:
         del client_capabilities
         return (
-            EnvVarAuthMethod(
+            AuthMethodAgent(
                 id="acme-token",
                 name="Acme API token",
                 description="Authenticate the ACP agent with an Acme token.",
-                vars=[AuthEnvVar(name="ACME_API_TOKEN", label="API token")],
-                type="env_var",
             ),
         )
 
@@ -217,6 +212,19 @@ shown and does not re-run `get_auth_methods()` during authentication.
 Do not put credentials in auth method metadata, extension results, logs, or
 session metadata. Auth method descriptors advertise how authentication works;
 secret acquisition and storage remain client or application responsibilities.
+
+### Logout
+
+An authentication provider may additionally implement `LogoutProvider.logout()`.
+The adapter advertises `agentCapabilities.auth.logout` only when that optional
+contract is present, delegates the call, and otherwise returns `method_not_found`.
+The method may return `LogoutResponse`, `None`, or an awaitable of either.
+
+Logout must invalidate the same application-owned authentication state used by
+session construction. For example, an authenticated factory can check that state
+and raise `RequestError.auth_required()` before constructing a new agent. The
+adapter does not infer login state from tokens or automatically revoke application
+credentials. Existing session policy remains application-owned.
 
 ## Choosing The Correct Seam
 

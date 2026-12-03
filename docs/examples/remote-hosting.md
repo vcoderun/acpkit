@@ -110,12 +110,12 @@ from acpremote import connect_acp, serve_acp
 
 async def remote_host() -> None:
     acp_agent = create_acp_agent(...)
-    server = await serve_acp(agent=acp_agent, host='0.0.0.0', port=8080)
+    server = await serve_acp(agent=acp_agent, host="0.0.0.0", port=8080)
     await server.serve_forever()
 
 
 async def local_mirror() -> None:
-    agent = connect_acp('ws://127.0.0.1:8080/acp/ws')
+    agent = connect_acp("ws://127.0.0.1:8080/acp/ws")
     ...
 ```
 

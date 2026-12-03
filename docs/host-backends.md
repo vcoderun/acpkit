@@ -133,8 +133,8 @@ The evaluation objects are intentionally UI-friendly:
 
 ```python
 evaluation = strict_policy.evaluate_command(
-    'python',
-    args=['../scripts/build.py'],
+    "python",
+    args=["../scripts/build.py"],
     session_cwd=session.cwd,
     workspace_root=session.cwd,
 )
@@ -155,14 +155,14 @@ from pydantic_acp import HostAccessPolicy
 
 policy = HostAccessPolicy.strict()
 evaluation = policy.evaluate_path(
-    '../notes.txt',
-    session_cwd=Path('/workspace/app'),
-    workspace_root=Path('/workspace/app'),
+    "../notes.txt",
+    session_cwd=Path("/workspace/app"),
+    workspace_root=Path("/workspace/app"),
 )
 
-assert evaluation.disposition == 'deny'
+assert evaluation.disposition == "deny"
 assert evaluation.should_deny
-assert 'outside_cwd' in evaluation.risk_codes
+assert "outside_cwd" in evaluation.risk_codes
 ```
 
 ### Evaluation Surfaces
@@ -231,8 +231,8 @@ host = ClientHostContext.from_session(
 )
 
 evaluation = policy.evaluate_command(
-    'python',
-    args=['../scripts/build.py'],
+    "python",
+    args=["../scripts/build.py"],
     session_cwd=session.cwd,
     workspace_root=session.cwd,
 )

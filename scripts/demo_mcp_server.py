@@ -2,7 +2,7 @@ from __future__ import annotations as _annotations
 
 from datetime import UTC, datetime
 
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 
 mcp = FastMCP("vcode-demo")
 

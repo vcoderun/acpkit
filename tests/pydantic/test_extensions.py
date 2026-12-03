@@ -123,6 +123,7 @@ class _OpenAdapterConnection:
     agent_task: asyncio.Task[None]
     client_writer: asyncio.StreamWriter
     agent_writer: asyncio.StreamWriter
+    server: asyncio.Server
 
     async def close(self) -> None:
         await self.connection.close()
@@ -131,6 +132,7 @@ class _OpenAdapterConnection:
         await self.client_writer.wait_closed()
         await self.agent_writer.wait_closed()
         await self.agent_task
+        await self.server.wait_closed()
 
 
 async def _open_adapter_connection(
@@ -150,7 +152,6 @@ async def _open_adapter_connection(
     client_reader, client_writer = await asyncio.open_connection("127.0.0.1", port)
     agent_reader, agent_writer = await accepted
     server.close()
-    await server.wait_closed()
     agent_task = asyncio.create_task(
         run_agent(
             adapter,
@@ -164,6 +165,7 @@ async def _open_adapter_connection(
         agent_task=agent_task,
         client_writer=client_writer,
         agent_writer=agent_writer,
+        server=server,
     )
 
 

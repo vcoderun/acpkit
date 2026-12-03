@@ -2,25 +2,26 @@ from __future__ import annotations as _annotations
 
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
-from typing import Protocol, TypeAlias
+from typing import Protocol, TypeAlias, runtime_checkable
 
 from acp.interfaces import Client as AcpClient
 from acp.schema import (
     AuthenticateResponse,
     AuthMethodAgent,
     ClientCapabilities,
-    EnvVarAuthMethod,
     Implementation,
+    LogoutResponse,
     TerminalAuthMethod,
 )
 
 from .session.state import JsonValue
 
-AuthenticationMethod: TypeAlias = EnvVarAuthMethod | TerminalAuthMethod | AuthMethodAgent
+AuthenticationMethod: TypeAlias = TerminalAuthMethod | AuthMethodAgent
 
 __all__ = (
     "AuthenticationMethod",
     "AuthenticationProvider",
+    "LogoutProvider",
     "ContextualExtensionRouter",
     "ExtensionContext",
     "ExtensionRouter",
@@ -39,6 +40,13 @@ class AuthenticationProvider(Protocol):
         self,
         method_id: str,
     ) -> AuthenticateResponse | None | Awaitable[AuthenticateResponse | None]: ...
+
+
+@runtime_checkable
+class LogoutProvider(Protocol):
+    """End application-owned authentication without changing other providers."""
+
+    def logout(self) -> LogoutResponse | None | Awaitable[LogoutResponse | None]: ...
 
 
 class ExtensionRouter(Protocol):

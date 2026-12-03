@@ -3,7 +3,7 @@ from __future__ import annotations as _annotations
 import asyncio
 import builtins
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -248,7 +248,7 @@ async def test_codex_responses_model_forces_streaming_on_request(
         messages: list[Any],
         model_settings: Any,
         model_request_parameters: ModelRequestParameters,
-    ) -> AsyncIterator[FakeProcessedResponse]:
+    ) -> AsyncGenerator[FakeProcessedResponse]:
         stream_calls.append((messages, model_settings, model_request_parameters))
         yield FakeProcessedResponse()
 
@@ -294,7 +294,7 @@ async def test_codex_responses_model_preserves_request_instructions(
             return expected_response
 
     @asynccontextmanager
-    async def fake_request_stream(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+    async def fake_request_stream(*args: Any, **kwargs: Any) -> AsyncGenerator[Any]:
         del kwargs
         stream_calls.append(args)
         yield RequestStreamResult()
@@ -314,7 +314,7 @@ async def test_codex_responses_model_preserves_request_instructions(
 async def test_codex_responses_model_streams_deltas_before_completion() -> None:
     base_response = openai_responses.Response(
         id="resp_stream",
-        model="gpt-5",
+        model="gpt-test",
         object="response",
         created_at=1_704_067_200,
         output=[],
@@ -372,7 +372,7 @@ async def test_codex_responses_model_streams_deltas_before_completion() -> None:
     response_stream = _ControlledResponseStream(events, pause_before=4)
     openai_client = _StreamingOpenAIClient(response_stream)
     model = CodexResponsesModel(
-        "gpt-5",
+        "gpt-test",
         default_instructions="Answer tersely.",
         provider=OpenAIProvider(openai_client=cast(AsyncOpenAI, openai_client)),
     )
@@ -391,6 +391,7 @@ async def test_codex_responses_model_streams_deltas_before_completion() -> None:
                 id="msg_stream",
                 provider_name="openai",
             ),
+            canonical_system="openai",
         )
 
         final_result_event = await anext(iterator)

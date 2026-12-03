@@ -1,7 +1,7 @@
 from __future__ import annotations as _annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from acp.exceptions import RequestError
 from acp.schema import (
@@ -55,7 +55,7 @@ class _NativePlanRuntime:
             isinstance(configured_value, str)
             and configured_value in _PLAN_GENERATION_CONFIG_OPTIONS
         ):
-            return cast("PlanGenerationType", configured_value)
+            return configured_value
         return self._owner._config.default_plan_generation_type
 
     def uses_tool_plan_generation(self, session: AcpSessionContext) -> bool:
@@ -109,12 +109,12 @@ class _NativePlanRuntime:
 
     async def emit_native_plan_update(self, session: AcpSessionContext) -> None:
         entries = self.get_native_plan_entries(session)
-        if entries is None:
+        if entries is None and session.plan_markdown is None:
             return
         await self._owner._emit_plan_update(
             client=self._owner._client,
             session=session,
-            entries=entries,
+            entries=entries or [],
             persist_native=False,
         )
 

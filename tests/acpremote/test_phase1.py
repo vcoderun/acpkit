@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
-from acp import text_block, update_agent_message
 from acp.exceptions import RequestError
 from acp.interfaces import Agent, Client
 from acp.schema import (
@@ -170,7 +169,9 @@ async def test_phase1_recording_client_stub_methods_cover_error_paths() -> None:
     with pytest.raises(AssertionError, match="terminal flow"):
         await client.kill_terminal("session-1", "terminal-1")
 
-    update = AgentMessageChunk(session_update="agent_message_chunk", content=text_block("ok"))
+    update = AgentMessageChunk(
+        session_update="agent_message_chunk", content=TextContentBlock(text="ok")
+    )
     await client.session_update("session-1", update, source="phase1")
     assert client.updates[0].field_meta == {"source": "phase1"}
     with pytest.raises(RequestError):
@@ -225,7 +226,7 @@ class _EchoAgent:
         if self._conn is not None:  # pragma: no branch
             await self._conn.session_update(
                 session_id=session_id,
-                update=update_agent_message(text_block(text)),
+                update=AgentMessageChunk(content=TextContentBlock(text=text)),
                 source="acpremote-phase1",
             )
             self.notifications_sent.append(text)
@@ -246,7 +247,7 @@ async def test_phase1_round_trip_supports_initialize_prompt_and_session_update()
         session = await remote.connection.new_session(cwd="/tmp")
         assert session.session_id == "phase1-session"
         prompt_response = await remote.connection.prompt(
-            prompt=[text_block("hello over websocket")],
+            prompt=[TextContentBlock(text="hello over websocket")],
             session_id=session.session_id,
         )
         assert prompt_response.stop_reason == "end_turn"

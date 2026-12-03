@@ -73,9 +73,9 @@ uv add pydantic-acp
 pip install pydantic-acp
 ```
 
-`pydantic-acp` supports `pydantic-ai-slim>=2.9.0,<=2.66.0` and pins the ACP
-protocol version it integrates against. Pydantic AI V1 and releases before
-2.9.0 are not supported.
+`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0` and pins the ACP
+Python SDK to `1.1.0` (protocol v1, schema v1.35.0). Earlier Pydantic AI releases
+are outside the current tested baseline.
 
 For LangChain, LangGraph, or DeepAgents runtimes:
 
@@ -93,7 +93,7 @@ Add the optional DeepAgents helpers when needed:
 uv add "langchain-acp[deepagents]"
 ```
 
-Add the official ACP 0.12 web transport dependencies when serving an adapter as an ASGI app:
+Add the official ACP SDK web transport dependencies when serving an adapter as an ASGI app:
 
 ```bash
 uv add "pydantic-acp[web]"
@@ -105,8 +105,8 @@ Use `langchain-acp[web]` for the LangChain adapter or `acpkit[web]` with the roo
 pip install "langchain-acp[deepagents]"
 ```
 
-The current minimum versions are `langchain>=1.4.7`, `langgraph>=1.2.18`, and, when the optional
-extra is installed, `deepagents>=0.7.32`. ACP Kit's CI resolves and tests these three versions
+The current minimum versions are `langchain>=1.5.2`, `langgraph>=1.2.25`, and, when the optional
+extra is installed, `deepagents>=0.7.44`. ACP Kit's CI resolves and tests these three versions
 together rather than validating them in isolation.
 
 `langchain-acp` is the direct dependency when your app already owns a compiled LangGraph graph or a LangChain `create_agent(...)` graph and you want ACP Kit's adapter seams without the root CLI.
@@ -174,6 +174,28 @@ That gives you:
 - docs tooling
 - test, lint, and type-check tools
 - the local Codex helper package
+
+The development environment also installs Harness `0.78.0` and FastMCP server
+support. Harness's own `acp` extra targets an older SDK; use ACP Kit's harness
+adapter instead of combining that extra with ACP SDK `1.1.0`.
+
+## Dependency Security
+
+The lockfile is refreshed against current stable packages. Workspace constraints
+exclude Brotli versions below `1.2.1` and brotlicffi versions below `1.2.1.0`,
+which fixes the vulnerable decoder generation. These constraints do not install
+optional decoders when they are otherwise unnecessary.
+
+Pydantic AI `2.78.0` caps FastMCP below `4.2.6` because that release can keep a
+dropped stdio toolset's server alive. ACP Kit retains the upstream cap and tests
+`4.2.5`; it does not override an upstream lifecycle constraint to force the newest
+version. See the [upstream dependency explanation](https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pyproject.toml).
+
+Audit the locked production and development dependency graph:
+
+```bash
+make check-security
+```
 
 ## Validation Commands
 

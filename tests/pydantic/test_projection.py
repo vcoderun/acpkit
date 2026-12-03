@@ -52,6 +52,7 @@ from pydantic_ai import (
     NativeToolReturnPart,
     RetryPromptPart,
 )
+from pydantic_ai.exceptions import PydanticAIDeprecationWarning
 
 from .support import (
     AdapterConfig,
@@ -1047,6 +1048,8 @@ def test_projection_private_formatters_cover_remaining_fallback_paths() -> None:
 
 
 def test_build_tool_updates_skips_final_result_and_projects_retry_prompts() -> None:
+    with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+        retry = RetryPromptPart("retry search", tool_name="web_search", tool_call_id="retry-1")
     updates = build_tool_updates(
         [
             ModelResponse(
@@ -1065,11 +1068,7 @@ def test_build_tool_updates_skips_final_result_and_projects_retry_prompts() -> N
             ),
             ModelRequest(
                 parts=[
-                    RetryPromptPart(
-                        "retry search",
-                        tool_name="web_search",
-                        tool_call_id="retry-1",
-                    ),
+                    retry,
                 ],
             ),
         ],

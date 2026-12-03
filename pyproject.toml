@@ -3,7 +3,7 @@ name = "acpkit"
 dynamic = ["version"]
 description = "ACP Kit provides a common adapter for Agent Frameworks."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.16"
 license = {text = "Apache 2.0"}
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -16,34 +16,36 @@ classifiers = [
 ]
 keywords = ["acp", "agents", "protocol", "pydantic-ai"]
 dependencies = [
-    "click>=8.1.8",
-    "pre-commit>=4.6.0",
-    "pydantic-ai>=2.9.0,<=2.66.0",
-    "typing-extensions>=4.12.0",
+    "click>=8.5.1",
+    "pre-commit>=4.7.0",
+    "pydantic-ai>=2.78.0,<3.0.0",
+    "typing-extensions>=4.16.0",
 ]
 
 [project.optional-dependencies]
-codex = ["codex-auth-helper>=1.13.0,<2.0.0"]
-deepagents = ["langchain-acp[deepagents]>=1.13.0,<2.0.0"]
-langchain = ["langchain-acp>=1.13.0,<2.0.0"]
-launch = ["uv>=0.8.3"]
-pydantic = ["pydantic-acp>=1.13.0,<2.0.0"]
-remote = ["acpremote>=1.13.0,<2.0.0"]
-web = ["agent-client-protocol[http]==0.12.1"]
+codex = ["codex-auth-helper>=1.14.0,<2.0.0"]
+deepagents = ["langchain-acp[deepagents]>=1.14.0,<2.0.0"]
+langchain = ["langchain-acp>=1.14.0,<2.0.0"]
+launch = ["uv>=0.13.12"]
+pydantic = ["pydantic-acp>=1.14.0,<2.0.0"]
+remote = ["acpremote>=1.14.0,<2.0.0"]
+web = ["agent-client-protocol[http]==1.1.0"]
 
 dev = [
     "acpremote",
-    "agent-client-protocol[http]==0.12.1",
+    "agent-client-protocol[http]==1.1.0",
     "basedpyright",
     "codex-auth-helper",
-    "langchain-openai>=0.3.26",
+    "fastmcp-slim[server]>=4.2.5,<4.2.6",
+    "langchain-openai>=1.8.5,<2.0.0",
     "langchain-acp[deepagents]",
     "python-dotenv",
     "pydantic-acp",
-    "pydantic-ai-harness[code-mode]==0.66.0",
-    "pydantic-ai-slim>=2.9.0,<=2.66.0",
-    "pydantic-graph",
-    "pydantic>=2.7",
+    "pydantic-ai-harness[code-mode]==0.78.0",
+    "pydantic-ai-slim>=2.78.0,<3.0.0",
+    "pydantic-graph>=2.78.0,<3.0.0",
+    "pydantic>=2.14.4,<3.0.0",
+    "pip-audit",
     "pytest-asyncio",
     "pytest-cov",
     "pytest",
@@ -89,6 +91,13 @@ langchain-acp = { workspace = true }
 pydantic-acp = { workspace = true }
 acpremote = { workspace = true }
 
+[tool.uv]
+constraint-dependencies = [
+    # CVE-2026-111497: reject vulnerable optional response decoders.
+    "brotli>=1.2.1",
+    "brotlicffi>=1.2.1.0",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/acpkit"]
 
@@ -123,18 +132,29 @@ python-version = "3.11"
 exclude = []
 
 [tool.ty.rules]
-unresolved-import = "ignore"
+import-not-found = "ignore"
 
-# Pydantic AI 2.63 deprecates RetryPromptPart, but pydantic-acp still supports 2.9 through 2.62
-# where it is the only retry part. Remove once the supported floor reaches the replacement parts.
+# Retain deprecated RetryPromptPart decoding for persisted histories and public projection
+# calls, alongside current retry parts. Restrict the exception to legacy handling and tests.
 [[tool.ty.overrides]]
-include = ["packages/adapters/pydantic-acp/src/**", "tests/pydantic/**"]
+include = [
+    "packages/adapters/pydantic-acp/src/pydantic_acp/client.py",
+    "packages/adapters/pydantic-acp/src/pydantic_acp/projection.py",
+    "packages/adapters/pydantic-acp/src/pydantic_acp/runtime/_prompt_execution.py",
+    "packages/adapters/pydantic-acp/src/pydantic_acp/runtime/prompts.py",
+    "tests/pydantic/test_acp_client_provider.py",
+    "tests/pydantic/test_adapter_helpers.py",
+    "tests/pydantic/test_low_level_helpers.py",
+    "tests/pydantic/test_projection.py",
+]
 
 [tool.ty.overrides.rules]
 deprecated = "ignore"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ['error']
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]

@@ -2,14 +2,15 @@ BLUE := \033[1;34m
 GREEN := \033[1;32m
 RESET := \033[0m
 PYTHON_VERSIONS := 3.11.13 3.12.10 3.13.9
-PYDANTIC_AI_VERSIONS := 2.9.0 2.9.1 2.10.0 2.11.0 2.12.0 2.13.0 2.14.0 2.14.1 2.15.0 2.16.0 2.17.0 2.18.0 2.19.0 2.20.0 2.21.0 2.22.0 2.23.0 2.24.0 2.25.0 2.26.0 2.27.0 2.27.1 2.28.0 2.29.0 2.30.0 2.31.0 2.31.1 2.32.0 2.33.0 2.34.0 2.35.0 2.36.0 2.37.0 2.38.0 2.39.0 2.40.0 2.41.0 2.42.0 2.43.0 2.44.0 2.45.0 2.46.0 2.47.0 2.48.0 2.49.0 2.50.0 2.51.0 2.52.0 2.53.0 2.54.0 2.55.0 2.56.0 2.57.0 2.58.0 2.59.0 2.60.0 2.61.0 2.62.0 2.63.0 2.64.0 2.65.0 2.66.0
-LANGCHAIN_VERSION := 1.4.7
-LANGGRAPH_VERSION := 1.2.18
-DEEPAGENTS_VERSION := 0.7.32
+PYDANTIC_AI_VERSIONS := 2.78.0
+HARNESS_VERSION := 0.78.0
+LANGCHAIN_VERSION := 1.5.2
+LANGGRAPH_VERSION := 1.2.25
+DEEPAGENTS_VERSION := 0.7.44
 RELEASE_TAG ?=
 DIST_DIR ?= dist
 
-.PHONY: tests coverage-branch check-coverage save-coverage format check-formatted check check-matrix check-pydantic-ai-matrix check-langchain-stack docs-build release-check release-artifacts release all prod rename serve
+.PHONY: tests coverage-branch check-coverage save-coverage format check-formatted check check-security check-matrix check-pydantic-ai-matrix check-langchain-stack docs-build release-check release-artifacts release all prod rename serve
 
 # Hack to allow passing arguments to make commands (e.g. make rename my_project)
 ifeq (rename,$(firstword $(MAKECMDGOALS)))
@@ -47,6 +48,13 @@ check:
 	@uv run --extra dev basedpyright
 	@printf "$(GREEN)✔ Checking complete.$(RESET)\n"
 
+check-security:
+	@set -e; \
+		tmp_file=$$(mktemp "$${TMPDIR:-/tmp}/acpkit-requirements.XXXXXX"); \
+		trap 'rm -f "$$tmp_file"' EXIT; \
+		uv export --frozen --all-extras --all-packages --no-emit-workspace --format requirements-txt --output-file "$$tmp_file" >/dev/null; \
+		uv run --extra dev pip-audit --disable-pip --require-hashes --progress-spinner off --requirement "$$tmp_file"
+
 check-matrix:
 	@for version in $(PYTHON_VERSIONS); do \
 		short_version=$${version%.*}; \
@@ -60,8 +68,8 @@ check-matrix:
 check-pydantic-ai-matrix:
 	@for version in $(PYDANTIC_AI_VERSIONS); do \
 		printf "$(BLUE)==>$(RESET) Checking Pydantic AI $$version compatibility...\n"; \
-		PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with openai --with mcp --with fastmcp --with "pydantic-ai-slim==$$version" pytest -p pytest_asyncio.plugin tests/pydantic tests/test_native_pydantic_agent.py -q || exit $$?; \
-		uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with ty --with openai --with mcp --with fastmcp --with "pydantic-ai-slim==$$version" ty check packages/adapters/pydantic-acp/src tests/pydantic examples/pydantic tests/test_native_pydantic_agent.py || exit $$?; \
+		PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with openai --with mcp --with fastmcp --with "pydantic-ai-harness[code-mode]==$(HARNESS_VERSION)" --with "pydantic-ai-slim==$$version" pytest -p pytest_asyncio.plugin tests/pydantic tests/test_native_pydantic_agent.py -q || exit $$?; \
+		uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with ty --with openai --with mcp --with fastmcp --with "pydantic-ai-harness[code-mode]==$(HARNESS_VERSION)" --with "pydantic-ai-slim==$$version" ty check packages/adapters/pydantic-acp/src tests/pydantic examples/pydantic tests/test_native_pydantic_agent.py || exit $$?; \
 	done
 	@printf "$(GREEN)✔ Pydantic AI compatibility matrix complete.$(RESET)\n"
 
@@ -122,7 +130,7 @@ release-artifacts:
 
 all: format check
 
-prod: tests check-formatted check check-coverage docs-build check-matrix check-pydantic-ai-matrix check-langchain-stack release-check
+prod: tests check-formatted check check-security check-coverage docs-build check-matrix check-pydantic-ai-matrix check-langchain-stack release-check
 
 release: prod release-artifacts
 

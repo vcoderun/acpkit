@@ -8,7 +8,6 @@ from typing import Any, cast
 from urllib.parse import urlsplit
 
 import pytest
-from acp import text_block
 from acp.interfaces import Agent, Client
 from acp.schema import (
     AgentMessageChunk,
@@ -20,6 +19,7 @@ from acp.schema import (
     PromptResponse,
     RequestPermissionResponse,
     SessionNotification,
+    TextContentBlock,
     ToolCallUpdate,
 )
 from acpremote import (
@@ -78,7 +78,9 @@ async def test_phase2_recording_client_stub_methods() -> None:
     await client.ext_notification("demo.note", {"value": 2})
     await client.session_update(
         "session-1",
-        AgentMessageChunk(session_update="agent_message_chunk", content=text_block("ok")),
+        AgentMessageChunk(
+            session_update="agent_message_chunk", content=TextContentBlock(text="ok")
+        ),
         source="phase2",
     )
     assert client.updates[0].field_meta == {"source": "phase2"}
@@ -124,7 +126,7 @@ class _EchoAgent:
                 session_id=session_id,
                 update=AgentMessageChunk(
                     session_update="agent_message_chunk",
-                    content=text_block(text),
+                    content=TextContentBlock(text=text),
                 ),
             )
         return PromptResponse(stop_reason="end_turn")
@@ -271,7 +273,7 @@ async def test_phase2_websocket_path_and_bearer_auth_are_enforced() -> None:
             assert initialized.protocol_version == 1
             session = await remote.connection.new_session(cwd="/tmp")
             await remote.connection.prompt(
-                prompt=[text_block("phase2 auth success")],
+                prompt=[TextContentBlock(text="phase2 auth success")],
                 session_id=session.session_id,
             )
         finally:

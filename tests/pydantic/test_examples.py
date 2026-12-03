@@ -62,7 +62,7 @@ def _harness_instructions(agent: Agent[Any, Any]) -> str:
         return ModelResponse(parts=[TextPart("Ready.")])
 
     with agent.override(model=FunctionModel(respond)):
-        agent.run_sync("Say ready.")
+        asyncio.run(agent.run("Say ready."))
     assert len(captured) == 1
     return captured[0]
 
@@ -85,7 +85,7 @@ def _install_fake_harness_modules(
             super().__init__(**kwargs)
             created.append(self)
 
-    filesystem_module = ModuleType("pydantic_ai_harness.filesystem")
+    filesystem_module = ModuleType("pydantic_ai_harness.file_system")
     shell_module = ModuleType("pydantic_ai_harness.shell")
     code_mode_module = ModuleType("pydantic_ai_harness.code_mode")
     cast("Any", filesystem_module).FileSystem = FakeHarnessCapability
@@ -93,7 +93,7 @@ def _install_fake_harness_modules(
     cast("Any", code_mode_module).CodeMode = FakeHarnessCapability
 
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness", ModuleType("pydantic_ai_harness"))
-    monkeypatch.setitem(sys.modules, "pydantic_ai_harness.filesystem", filesystem_module)
+    monkeypatch.setitem(sys.modules, "pydantic_ai_harness.file_system", filesystem_module)
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness.shell", shell_module)
     monkeypatch.setitem(sys.modules, "pydantic_ai_harness.code_mode", code_mode_module)
     return created
@@ -341,6 +341,12 @@ def test_harness_example_codemode_factory_includes_code_mode_bridge(
             "description": "Execute typed CodeMode programs for workspace tasks.",
             "os_access": None,
             "mount": None,
+            "os_policy": None,
+            "resource_limits": None,
+            "max_tool_calls": 100,
+            "allow_final_output": False,
+            "eager": False,
+            "speculate": None,
             "dynamic_catalog": False,
             "defer_loading": False,
         },
@@ -623,7 +629,7 @@ def test_travel_example_helpers_cover_workspace_and_hooks(
         _resolve_result(
             travel_agent.observe_before_model_request(
                 cast("Any", object()),
-                request_context=cast("Any", "ctx"),
+                cast("Any", "ctx"),
             ),
         )
         == "ctx"

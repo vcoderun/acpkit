@@ -17,15 +17,13 @@ This is the right seam when the agent is not truly static, for example:
 from pydantic_acp import AcpSessionContext
 
 
-def build_agent(session: AcpSessionContext) -> Agent[None, str]:
-    ...
+def build_agent(session: AcpSessionContext) -> Agent[None, str]: ...
 ```
 
 The return value must be a `pydantic_ai.Agent`. Async factories are also supported:
 
 ```python
-async def build_agent(session: AcpSessionContext) -> Agent[None, str]:
-    ...
+async def build_agent(session: AcpSessionContext) -> Agent[None, str]: ...
 ```
 
 The parameterization comes from `session`, not from arbitrary extra function arguments.

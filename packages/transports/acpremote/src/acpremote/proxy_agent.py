@@ -7,31 +7,52 @@ from dataclasses import dataclass, field
 from typing import Any, TypeAlias, cast
 
 from acp.client.connection import ClientSideConnection
-from acp.helpers import text_block, tool_content
 from acp.interfaces import Agent, Client
 from acp.schema import (
     AcpMcpServer,
+    ArchiveSessionResponse,
     AudioContentBlock,
+    AuthAccount,
     AuthenticateResponse,
+    AuthStatusResponse,
     ClientCapabilities,
     CloseSessionResponse,
+    ContentToolCallContent,
+    CreateTerminalResponse,
+    DeleteSessionResponse,
+    DisableProviderResponse,
     EmbeddedResourceContentBlock,
+    EnvVariable,
     FileSystemCapabilities,
     ForkSessionResponse,
     HttpMcpServer,
     ImageContentBlock,
     InitializeResponse,
+    KillTerminalResponse,
+    ListProvidersResponse,
     ListSessionsResponse,
     LoadSessionResponse,
+    LogoutResponse,
     McpServerStdio,
+    MessageMcpResponse,
     PromptResponse,
+    ReadTextFileResponse,
+    ReleaseTerminalResponse,
     ResourceContentBlock,
     ResumeSessionResponse,
+    SessionOptionsResponse,
+    SessionStatusResponse,
+    SetProviderResponse,
     SetSessionConfigOptionResponse,
     SetSessionModeResponse,
+    SetSessionTitleResponse,
     SseMcpServer,
+    TerminalOutputResponse,
     TextContentBlock,
     ToolCallProgress,
+    UnarchiveSessionResponse,
+    WaitForTerminalExitResponse,
+    WriteTextFileResponse,
 )
 
 from .client import RemoteClientConnection, connect_remote_agent
@@ -115,9 +136,9 @@ class _LatencyClient:
         **kwargs: Any,
     ) -> Any:
         return await self.delegate.request_permission(
-            session_id,
-            tool_call,
-            options,
+            session_id=session_id,
+            tool_call=tool_call,
+            options=options,
             **_merge_field_meta(kwargs, self._meta(session_id)),
         )
 
@@ -139,6 +160,101 @@ class _LatencyClient:
 
     async def complete_elicitation(self, elicitation_id: str, **kwargs: Any) -> None:
         await self.delegate.complete_elicitation(elicitation_id=elicitation_id, **kwargs)
+
+    async def mcp_message(
+        self,
+        server_id: str,
+        request_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        session_id: str | None = None,
+        tool_call_id: str | None = None,
+        **kwargs: Any,
+    ) -> MessageMcpResponse:
+        return await self.delegate.mcp_message(
+            server_id=server_id,
+            request_id=request_id,
+            method=method,
+            params=params,
+            session_id=session_id,
+            tool_call_id=tool_call_id,
+            **kwargs,
+        )
+
+    async def auth_status_update(
+        self,
+        state: str,
+        accounts: list[AuthAccount] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        await self.delegate.auth_status_update(state=state, accounts=accounts, **kwargs)
+
+    async def read_text_file(
+        self,
+        session_id: str,
+        path: str,
+        line: int | None = None,
+        limit: int | None = None,
+        **kwargs: Any,
+    ) -> ReadTextFileResponse:
+        return await self.delegate.read_text_file(
+            session_id=session_id, path=path, line=line, limit=limit, **kwargs
+        )
+
+    async def write_text_file(
+        self, session_id: str, path: str, content: str, **kwargs: Any
+    ) -> WriteTextFileResponse | None:
+        return await self.delegate.write_text_file(
+            session_id=session_id, path=path, content=content, **kwargs
+        )
+
+    async def create_terminal(
+        self,
+        session_id: str,
+        command: str,
+        args: list[str] | None = None,
+        env: list[EnvVariable] | None = None,
+        cwd: str | None = None,
+        output_byte_limit: int | None = None,
+        **kwargs: Any,
+    ) -> CreateTerminalResponse:
+        return await self.delegate.create_terminal(
+            session_id=session_id,
+            command=command,
+            args=args,
+            env=env,
+            cwd=cwd,
+            output_byte_limit=output_byte_limit,
+            **kwargs,
+        )
+
+    async def terminal_output(
+        self, session_id: str, terminal_id: str, **kwargs: Any
+    ) -> TerminalOutputResponse:
+        return await self.delegate.terminal_output(
+            session_id=session_id, terminal_id=terminal_id, **kwargs
+        )
+
+    async def release_terminal(
+        self, session_id: str, terminal_id: str, **kwargs: Any
+    ) -> ReleaseTerminalResponse | None:
+        return await self.delegate.release_terminal(
+            session_id=session_id, terminal_id=terminal_id, **kwargs
+        )
+
+    async def wait_for_terminal_exit(
+        self, session_id: str, terminal_id: str, **kwargs: Any
+    ) -> WaitForTerminalExitResponse:
+        return await self.delegate.wait_for_terminal_exit(
+            session_id=session_id, terminal_id=terminal_id, **kwargs
+        )
+
+    async def kill_terminal(
+        self, session_id: str, terminal_id: str, **kwargs: Any
+    ) -> KillTerminalResponse | None:
+        return await self.delegate.kill_terminal(
+            session_id=session_id, terminal_id=terminal_id, **kwargs
+        )
 
     def _meta(self, session_id: str) -> dict[str, Any] | None:
         if not self.emit_latency_meta:
@@ -356,6 +472,89 @@ class RemoteProxyAgent:
         connection = await self._connection()
         return await connection.close_session(session_id=session_id, **kwargs)
 
+    async def delete_session(self, session_id: str, **kwargs: Any) -> DeleteSessionResponse:
+        connection = await self._connection()
+        return await connection.delete_session(session_id=session_id, **kwargs)
+
+    async def archive_session(self, session_id: str, **kwargs: Any) -> ArchiveSessionResponse:
+        connection = await self._connection()
+        return await connection.archive_session(session_id=session_id, **kwargs)
+
+    async def unarchive_session(self, session_id: str, **kwargs: Any) -> UnarchiveSessionResponse:
+        connection = await self._connection()
+        return await connection.unarchive_session(session_id=session_id, **kwargs)
+
+    async def session_status(self, session_id: str, **kwargs: Any) -> SessionStatusResponse:
+        connection = await self._connection()
+        return await connection.session_status(session_id=session_id, **kwargs)
+
+    async def session_options(
+        self,
+        cwd: str,
+        additional_directories: list[str] | None = None,
+        session_id: str | None = None,
+        **kwargs: Any,
+    ) -> SessionOptionsResponse:
+        connection = await self._connection()
+        return await connection.session_options(
+            cwd=self._resolve_cwd(cwd),
+            additional_directories=additional_directories,
+            session_id=session_id,
+            **kwargs,
+        )
+
+    async def set_session_title(
+        self, session_id: str, title: str, **kwargs: Any
+    ) -> SetSessionTitleResponse:
+        connection = await self._connection()
+        return await connection.set_session_title(session_id=session_id, title=title, **kwargs)
+
+    async def logout(self, **kwargs: Any) -> LogoutResponse:
+        connection = await self._connection()
+        return await connection.logout(**kwargs)
+
+    async def auth_status(self, **kwargs: Any) -> AuthStatusResponse:
+        connection = await self._connection()
+        return await connection.auth_status(**kwargs)
+
+    async def list_providers(self, **kwargs: Any) -> ListProvidersResponse:
+        connection = await self._connection()
+        return await connection.list_providers(**kwargs)
+
+    async def set_provider(
+        self,
+        provider_id: str,
+        api_type: str,
+        base_url: str,
+        headers: dict[str, str] | None = None,
+        **kwargs: Any,
+    ) -> SetProviderResponse:
+        connection = await self._connection()
+        return await connection.set_provider(
+            provider_id=provider_id,
+            api_type=api_type,
+            base_url=base_url,
+            headers=headers,
+            **kwargs,
+        )
+
+    async def disable_provider(self, provider_id: str, **kwargs: Any) -> DisableProviderResponse:
+        connection = await self._connection()
+        return await connection.disable_provider(provider_id=provider_id, **kwargs)
+
+    async def notify_mcp(
+        self,
+        server_id: str,
+        request_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        connection = await self._connection()
+        await connection.notify_mcp(
+            server_id=server_id, request_id=request_id, method=method, params=params, **kwargs
+        )
+
     async def cancel(
         self,
         session_id: str,
@@ -439,7 +638,11 @@ class RemoteProxyAgent:
                 title="Transport Latency",
                 kind="other",
                 status="completed",
-                content=[tool_content(text_block(_format_latency_summary(snapshot)))],
+                content=[
+                    ContentToolCallContent(
+                        content=TextContentBlock(text=_format_latency_summary(snapshot))
+                    )
+                ],
                 raw_output={
                     "acpremote": {
                         "transport_latency": {
@@ -527,9 +730,4 @@ def _resolved_client_capabilities(
             read_text_file=False,
             write_text_file=False,
         )
-    return ClientCapabilities(
-        field_meta=client_capabilities.field_meta,
-        auth=client_capabilities.auth,
-        fs=sanitized_fs,
-        terminal=False,
-    )
+    return client_capabilities.model_copy(update={"fs": sanitized_fs, "terminal": False})

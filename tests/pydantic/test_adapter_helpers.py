@@ -34,7 +34,7 @@ from pydantic_acp.types import (
     SseMcpServer,
 )
 from pydantic_ai import models as pydantic_models
-from pydantic_ai.exceptions import UserError
+from pydantic_ai.exceptions import PydanticAIDeprecationWarning, UserError
 from pydantic_ai.messages import (
     FunctionToolResultEvent,
     ModelResponse,
@@ -886,7 +886,9 @@ def test_prompt_execution_handles_streaming_and_deferred_fallbacks(
 
     async def empty_stream(prompt_text: str | None, **kwargs: Any):
         del prompt_text, kwargs
-        yield FunctionToolResultEvent(cast("Any", RetryPromptPart("retry", tool_name=None)))
+        with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+            retry = RetryPromptPart("retry", tool_name=None)
+        yield FunctionToolResultEvent(cast("Any", retry))
         yield FunctionToolResultEvent(ToolReturnPart("final_result", "done"))
 
     cast("Any", agent).run_stream_events = empty_stream
@@ -950,7 +952,9 @@ def test_prompt_execution_compaction_paths_cover_empty_updates_and_retry_skips(
 
     async def retry_only_stream(prompt_text: str | None, **kwargs: Any):
         del prompt_text, kwargs
-        yield FunctionToolResultEvent(cast("Any", RetryPromptPart("retry", tool_name=None)))
+        with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+            retry = RetryPromptPart("retry", tool_name=None)
+        yield FunctionToolResultEvent(cast("Any", retry))
 
     cast("Any", agent).run_stream_events = retry_only_stream
     with pytest.raises(RequestError):
@@ -1199,7 +1203,9 @@ def test_prompt_runtime_handles_edge_cases_without_corrupting_session_state(
 
     async def retry_and_output_stream(prompt_text: str | None, **kwargs: Any):
         del prompt_text, kwargs
-        yield FunctionToolResultEvent(cast("Any", RetryPromptPart("retry", tool_name="output")))
+        with pytest.warns(PydanticAIDeprecationWarning, match="`RetryPromptPart` is deprecated"):
+            retry = RetryPromptPart("retry", tool_name="output")
+        yield FunctionToolResultEvent(cast("Any", retry))
         yield FunctionToolResultEvent(ToolReturnPart("final_result", "done"))
 
     cast("Any", agent).run_stream_events = retry_and_output_stream

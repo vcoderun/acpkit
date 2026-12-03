@@ -63,8 +63,9 @@ The helper centralizes the backend-specific behavior that should stay stable:
 - explicit Responses Lite request assembly when selected
 
 OpenAI SDK transport clients and auth-refresh clients have separate ownership.
-For OpenAI SDK 3.x, pass `openai.DefaultAsyncHttpxClient` as `http_client=` and
-a standard `httpx.AsyncClient` as `auth_http_client=` when customization is
+OpenAI SDK 3.63 accepts native `httpx2` clients and existing `httpx` clients as
+`http_client=`. The default is `openai.DefaultAsyncHttpxClient`. Pass a standard
+`httpx.AsyncClient` as `auth_http_client=` when customization is
 needed. Closing an owned helper client closes both resources; borrowed clients
 remain caller-owned.
 

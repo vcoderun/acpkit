@@ -1,11 +1,13 @@
 from __future__ import annotations as _annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
-from acp import connect_to_agent, run_agent, text_block
+from acp import connect_to_agent, run_agent
 from acp.interfaces import Agent, Client
 from acp.schema import (
     AcceptElicitationResponse,
@@ -31,6 +33,7 @@ from acp.schema import (
     RequestPermissionResponse,
     SessionInfo,
     SessionNotification,
+    TextContentBlock,
     ToolCallProgress,
     ToolCallUpdate,
 )
@@ -96,7 +99,9 @@ async def test_phase3_recording_client_stub_methods() -> None:
     await client.ext_notification("demo.note", {"value": 2})
     await client.session_update(
         "session-1",
-        AgentMessageChunk(session_update="agent_message_chunk", content=text_block("ok")),
+        AgentMessageChunk(
+            session_update="agent_message_chunk", content=TextContentBlock(text="ok")
+        ),
         source="phase3",
     )
     assert client.updates[0].field_meta == {"source": "phase3"}
@@ -183,7 +188,7 @@ class _ProxyTargetAgent:
                 session_id=session_id,
                 update=AgentMessageChunk(
                     session_update="agent_message_chunk",
-                    content=text_block(text),
+                    content=TextContentBlock(text=text),
                 ),
                 source="acpremote-phase3",
             )
@@ -204,9 +209,12 @@ class _ProxyTargetAgent:
         self.ext_notifications.append((method, params))
 
 
-async def _open_stream_pair() -> tuple[
-    tuple[asyncio.StreamReader, asyncio.StreamWriter],
-    tuple[asyncio.StreamReader, asyncio.StreamWriter],
+@asynccontextmanager
+async def _open_stream_pair() -> AsyncGenerator[
+    tuple[
+        tuple[asyncio.StreamReader, asyncio.StreamWriter],
+        tuple[asyncio.StreamReader, asyncio.StreamWriter],
+    ]
 ]:
     loop = asyncio.get_running_loop()
     accepted: asyncio.Future[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = (
@@ -223,8 +231,14 @@ async def _open_stream_pair() -> tuple[
     client_reader, client_writer = await asyncio.open_connection("127.0.0.1", port)
     server_reader, server_writer = await accepted
     server.close()
-    await server.wait_closed()
-    return (client_reader, client_writer), (server_reader, server_writer)
+    try:
+        yield (client_reader, client_writer), (server_reader, server_writer)
+    finally:
+        client_writer.close()
+        server_writer.close()
+        await client_writer.wait_closed()
+        await server_writer.wait_closed()
+        await server.wait_closed()
 
 
 @pytest.mark.asyncio
@@ -255,7 +269,7 @@ async def test_phase3_connect_acp_returns_local_agent_proxy_with_remote_passthro
         await proxy.ext_notification("demo.note", {"value": 2})
 
         prompt_response = await proxy.prompt(
-            prompt=[text_block("phase3 passthrough")],
+            prompt=[TextContentBlock(text="phase3 passthrough")],
             session_id=new_session.session_id,
         )
         assert prompt_response.stop_reason == "end_turn"
@@ -310,7 +324,7 @@ async def test_phase3_remote_mirror_forwards_elicitation_when_explicitly_enabled
         assert initialized.protocol_version == 1
         session = await proxy.new_session(cwd="/tmp")
         response = await proxy.prompt(
-            prompt=[text_block("elicit")],
+            prompt=[TextContentBlock(text="elicit")],
             session_id=session.session_id,
         )
         assert response.stop_reason == "end_turn"
@@ -444,34 +458,38 @@ async def test_phase3_proxy_supports_local_acp_stream_clients_transparently() ->
 
     proxy = connect_acp(f"ws://127.0.0.1:{remote_port}/proxy/ws")
     local_client = _RecordingClient()
-    (client_reader, client_writer), (proxy_reader, proxy_writer) = await _open_stream_pair()
-
-    proxy_task = asyncio.create_task(
-        run_agent(proxy, input_stream=proxy_writer, output_stream=proxy_reader),
-    )
-    local_connection = connect_to_agent(cast("Client", local_client), client_writer, client_reader)
-    try:
-        initialized = await local_connection.initialize(protocol_version=1)
-        assert initialized.protocol_version == 1
-
-        session = await local_connection.new_session(cwd="/tmp")
-        assert session.session_id == "phase3-session"
-
-        prompt_response = await local_connection.prompt(
-            prompt=[text_block("stdio passthrough")],
-            session_id=session.session_id,
+    async with _open_stream_pair() as (
+        (client_reader, client_writer),
+        (proxy_reader, proxy_writer),
+    ):
+        proxy_task = asyncio.create_task(
+            run_agent(proxy, input_stream=proxy_writer, output_stream=proxy_reader),
         )
-        assert prompt_response.stop_reason == "end_turn"
-    finally:
-        await local_connection.close()
-        client_writer.close()
-        proxy_writer.close()
-        await client_writer.wait_closed()
-        await proxy_writer.wait_closed()
-        await cast("RemoteProxyAgent", proxy).close()
-        await proxy_task
-        remote_server.close()
-        await remote_server.wait_closed()
+        local_connection = connect_to_agent(
+            cast("Client", local_client), client_writer, client_reader
+        )
+        try:
+            initialized = await local_connection.initialize(protocol_version=1)
+            assert initialized.protocol_version == 1
+
+            session = await local_connection.new_session(cwd="/tmp")
+            assert session.session_id == "phase3-session"
+
+            prompt_response = await local_connection.prompt(
+                prompt=[TextContentBlock(text="stdio passthrough")],
+                session_id=session.session_id,
+            )
+            assert prompt_response.stop_reason == "end_turn"
+        finally:
+            await local_connection.close()
+            client_writer.close()
+            proxy_writer.close()
+            await client_writer.wait_closed()
+            await proxy_writer.wait_closed()
+            await cast("RemoteProxyAgent", proxy).close()
+            await proxy_task
+            remote_server.close()
+            await remote_server.wait_closed()
 
     assert target.prompts == ["stdio passthrough"]
     assert len(local_client.updates) == 1
@@ -499,7 +517,7 @@ async def test_phase3_proxy_can_emit_transport_latency_meta_and_projection() -> 
         await proxy.initialize(protocol_version=1)
         session = await proxy.new_session(cwd="/tmp")
         response = await proxy.prompt(
-            prompt=[text_block("latency please")],
+            prompt=[TextContentBlock(text="latency please")],
             session_id=session.session_id,
         )
         assert response.stop_reason == "end_turn"

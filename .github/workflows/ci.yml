@@ -41,6 +41,9 @@ jobs:
       - name: Lint and Type Check
         run: make check
 
+      - name: Audit Locked Dependencies
+        run: make check-security
+
       - name: Run Tests
         run: make tests
 

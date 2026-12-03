@@ -29,8 +29,8 @@ from .slash_commands import (
 if TYPE_CHECKING:
     from ._session_runtime import _SessionRuntime
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 __all__ = ("_SessionModelRuntime",)
 

@@ -36,6 +36,7 @@ from .config import (
 from .event_projection import (
     CompositeEventProjectionMap,
     EventProjectionMap,
+    EventProjectionUpdate,
     StructuredEventProjectionMap,
     compose_event_projection_maps,
 )
@@ -43,6 +44,7 @@ from .graph_source import (
     CompiledAgentGraph,
     FactoryGraphSource,
     GraphFactory,
+    GraphSessionLifecycle,
     GraphSource,
     StaticGraphSource,
 )
@@ -160,6 +162,7 @@ __all__ = (
     "EmbeddedResourceContentBlock",
     "EventEmissionMode",
     "EventProjectionMap",
+    "EventProjectionUpdate",
     "ExternalHookEventBridge",
     "FactoryGraphSource",
     "FileSessionStore",
@@ -169,6 +172,7 @@ __all__ = (
     "GraphBuildContributions",
     "GraphFactory",
     "GraphSource",
+    "GraphSessionLifecycle",
     "HookEvent",
     "HookProjectionMap",
     "HttpMcpServer",

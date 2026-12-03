@@ -47,11 +47,12 @@ The v1 baseline is:
 | Integration | Supported baseline |
 |---|---|
 | Python | 3.11, 3.12, 3.13 |
-| Pydantic AI | 2.9.0 through 2.66.0 |
-| LangChain | 1.4.7 |
-| LangGraph | 1.2.18 |
-| DeepAgents | 0.7.32 |
-| ACP Python SDK | 0.12.1 (schema v1.19) |
+| Pydantic AI and Graph | 2.78.0 |
+| Pydantic AI Harness | 0.78.0 |
+| LangChain | 1.5.2 |
+| LangGraph | 1.2.25 |
+| DeepAgents | 0.7.44 |
+| ACP Python SDK | 1.1.0 (protocol v1, schema v1.35.0) |
 
 ## Deprecation Policy
 

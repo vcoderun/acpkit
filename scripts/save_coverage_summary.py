@@ -47,7 +47,7 @@ def _parse_summary(coverage_data: dict[str, object]) -> CoverageSummary:
     totals = _require_json_object(coverage_data.get("totals"), context="coverage.json totals")
     covered_lines = int(_require_number(totals, "covered_lines"))
     num_statements = int(_require_number(totals, "num_statements"))
-    line_coverage = float(_require_number(totals, "percent_covered"))
+    line_coverage = (covered_lines / num_statements * 100.0) if num_statements else 100.0
     covered_branches = int(_require_number(totals, "covered_branches"))
     num_branches = int(_require_number(totals, "num_branches"))
     missing_branches = int(_require_number(totals, "missing_branches"))

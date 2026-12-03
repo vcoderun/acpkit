@@ -45,29 +45,29 @@ Checklist before writing the manifest:
 from acpkit import CompatibilityManifest, SurfaceSupport
 
 manifest = CompatibilityManifest(
-    integration_name='workspace-agent',
-    adapter='pydantic-acp',
+    integration_name="workspace-agent",
+    adapter="pydantic-acp",
     surfaces={
-        'session.load': SurfaceSupport(
-            status='implemented',
-            owner='adapter',
-            mapping='FileSessionStore + load_session',
+        "session.load": SurfaceSupport(
+            status="implemented",
+            owner="adapter",
+            mapping="FileSessionStore + load_session",
         ),
-        'mode.switch': SurfaceSupport(
-            status='partial',
-            owner='bridge',
-            mapping='PrepareToolsBridge dynamic modes',
-            rationale='Only explicitly exposed runtime modes are surfaced.',
+        "mode.switch": SurfaceSupport(
+            status="partial",
+            owner="bridge",
+            mapping="PrepareToolsBridge dynamic modes",
+            rationale="Only explicitly exposed runtime modes are surfaced.",
         ),
-        'hooks.visible': SurfaceSupport(
-            status='intentionally_not_used',
-            rationale='The runtime keeps the hook seam but does not expose it to ACP clients.',
+        "hooks.visible": SurfaceSupport(
+            status="intentionally_not_used",
+            rationale="The runtime keeps the hook seam but does not expose it to ACP clients.",
         ),
-        'authenticate': SurfaceSupport(
-            status='implemented',
-            owner='provider',
-            mapping='AcpProvider auth_required recovery',
-            rationale='Agent-managed methods are automatic; env and terminal setup stays client-owned.',
+        "authenticate": SurfaceSupport(
+            status="implemented",
+            owner="provider",
+            mapping="AcpProvider auth_required recovery",
+            rationale="Agent-managed methods are automatic; env and terminal setup stays client-owned.",
         ),
     },
 )
@@ -82,13 +82,13 @@ Smallest valid example:
 from acpkit import CompatibilityManifest, SurfaceSupport
 
 manifest = CompatibilityManifest(
-    integration_name='workspace-agent',
-    adapter='pydantic-acp',
+    integration_name="workspace-agent",
+    adapter="pydantic-acp",
     surfaces={
-        'session.load': SurfaceSupport(
-            status='implemented',
-            owner='adapter',
-            mapping='FileSessionStore + load_session',
+        "session.load": SurfaceSupport(
+            status="implemented",
+            owner="adapter",
+            mapping="FileSessionStore + load_session",
         ),
     },
 )

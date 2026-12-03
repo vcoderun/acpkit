@@ -43,7 +43,7 @@ This file inlines the current documentation corpus so tools and agents can reaso
 - [LangChain Projections and Event Projection Maps](https://vcoderun.github.io/acpkit/langchain-acp/projections/)
 - [Helpers](https://vcoderun.github.io/acpkit/helpers/)
 - [ACP Remote Overview](https://vcoderun.github.io/acpkit/acpremote/)
-- [ACP 0.12 Web Transports](https://vcoderun.github.io/acpkit/web-transports/)
+- [ACP Web Transports](https://vcoderun.github.io/acpkit/web-transports/)
 
 ### Examples
 
@@ -290,9 +290,9 @@ uv add pydantic-acp
 pip install pydantic-acp
 ```
 
-`pydantic-acp` supports `pydantic-ai-slim>=2.9.0,<=2.63.0` and pins the ACP
-protocol version it integrates against. Pydantic AI V1 and releases before
-2.9.0 are not supported.
+`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0` and pins the ACP
+Python SDK to `1.1.0` (protocol v1, schema v1.35.0). Earlier Pydantic AI releases
+are outside the current tested baseline.
 
 For LangChain, LangGraph, or DeepAgents runtimes:
 
@@ -310,7 +310,7 @@ Add the optional DeepAgents helpers when needed:
 uv add "langchain-acp[deepagents]"
 ```
 
-Add the official ACP 0.12 web transport dependencies when serving an adapter as an ASGI app:
+Add the official ACP SDK web transport dependencies when serving an adapter as an ASGI app:
 
 ```bash
 uv add "pydantic-acp[web]"
@@ -322,8 +322,8 @@ Use `langchain-acp[web]` for the LangChain adapter or `acpkit[web]` with the roo
 pip install "langchain-acp[deepagents]"
 ```
 
-The current minimum versions are `langchain>=1.4.7`, `langgraph>=1.2.18`, and, when the optional
-extra is installed, `deepagents>=0.7.32`. ACP Kit's CI resolves and tests these three versions
+The current minimum versions are `langchain>=1.5.2`, `langgraph>=1.2.25`, and, when the optional
+extra is installed, `deepagents>=0.7.44`. ACP Kit's CI resolves and tests these three versions
 together rather than validating them in isolation.
 
 `langchain-acp` is the direct dependency when your app already owns a compiled LangGraph graph or a LangChain `create_agent(...)` graph and you want ACP Kit's adapter seams without the root CLI.
@@ -391,6 +391,28 @@ That gives you:
 - docs tooling
 - test, lint, and type-check tools
 - the local Codex helper package
+
+The development environment also installs Harness `0.78.0` and FastMCP server
+support. Harness's own `acp` extra targets an older SDK; use ACP Kit's harness
+adapter instead of combining that extra with ACP SDK `1.1.0`.
+
+## Dependency Security
+
+The lockfile is refreshed against current stable packages. Workspace constraints
+exclude Brotli versions below `1.2.1` and brotlicffi versions below `1.2.1.0`,
+which fixes the vulnerable decoder generation. These constraints do not install
+optional decoders when they are otherwise unnecessary.
+
+Pydantic AI `2.78.0` caps FastMCP below `4.2.6` because that release can keep a
+dropped stdio toolset's server alive. ACP Kit retains the upstream cap and tests
+`4.2.5`; it does not override an upstream lifecycle constraint to force the newest
+version. See the [upstream dependency explanation](https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pyproject.toml).
+
+Audit the locked production and development dependency graph:
+
+```bash
+make check-security
+```
 
 ## Validation Commands
 
@@ -1013,6 +1035,7 @@ One valid module shape is a Pydantic AI agent:
 
 ```python
 from pydantic_ai import Agent
+
 agent = Agent("openai:gpt-5", name="demo-agent")
 ```
 
@@ -1367,11 +1390,9 @@ Use `AgentSource` when agent construction depends on session state, request cont
 from pydantic_acp import AgentSource
 
 class WorkspaceAgentSource(AgentSource[MyDeps]):
-    async def get_agent(self, session):
-        ...
+    async def get_agent(self, session): ...
 
-    async def get_deps(self, session):
-        ...
+    async def get_deps(self, session): ...
 ```
 
 This is the right seam for provider-backed sessions, workspace-aware coding agents, and host-owned dependency injection.
@@ -1544,10 +1565,10 @@ If you are integrating `pydantic-acp` in a real product:
 
 ## Version Compatibility And Private Upstream APIs
 
-`pydantic-acp` supports `pydantic-ai-slim>=2.9.0,<=2.63.0`. Pydantic AI V1 and
-Pydantic AI 2.x releases before 2.9.0 are outside the supported range.
+`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0`. Earlier releases are
+outside the current tested baseline.
 
-Each supported minor is checked against the same adapter runtime suite and
+The current baseline is checked against the adapter runtime suite and
 Pydantic-specific type-check scope. Run the matrix locally with:
 
 ```bash
@@ -1585,7 +1606,7 @@ aliases and wrapped as `ProcessHistory` capabilities inside
 What this means in practice:
 
 - the adapter is less exposed to private upstream type-module churn
-- Pydantic AI 2.9.0 through 2.63.0 share one public adapter contract
+- Pydantic AI 2.78.0 and Harness 0.78.0 are validated together
 - future Pydantic AI upgrades remain explicit compatibility work
 - integration points stay isolated behind ACP Kit bridge and runtime seams
 
@@ -1609,9 +1630,9 @@ It is not a separate agent framework. The adapter takes a runtime that is alread
 
 | Framework | Supported baseline | Adapter contract |
 | --- | --- | --- |
-| LangChain | `>=1.4.7` | `create_agent(...)`, middleware, messages, and streaming |
-| LangGraph | `>=1.2.18` | compiled graph invocation, state, interrupts, and stream events |
-| DeepAgents | `>=0.7.32` | optional `deepagents` extra, built-in tool projection, and plan compatibility |
+| LangChain | `>=1.5.2` | `create_agent(...)`, middleware, messages, and streaming |
+| LangGraph | `>=1.2.25` | compiled graph invocation, state, interrupts, and stream events |
+| DeepAgents | `>=0.7.44` | optional `deepagents` extra, built-in tool projection, checkpoint-backed child sessions, and plan compatibility |
 
 The baseline is tested as one resolved stack in CI. The adapter does not cap future compatible
 minor releases, but the lockfile records the exact versions used by the repository.
@@ -2072,11 +2093,15 @@ Use it to decide:
 | `agent_title` | `str` | Human-readable agent title |
 | `agent_version` | `str` | Version reported to ACP clients |
 | `allow_model_selection` | `bool` | Enables built-in model selection surface |
+| `allow_system_prompt` | `bool` | Opts a session-aware factory/source into applying client system prompts |
 | `available_models` | `list[AdapterModel]` | Built-in model options |
 | `models_provider` | `SessionModelsProvider \| None` | Host-owned model state |
 | `modes_provider` | `SessionModesProvider \| None` | Host-owned mode state |
 | `config_options_provider` | `ConfigOptionsProvider \| None` | Host-owned ACP config options |
 | `plan_provider` | `PlanProvider \| None` | Host-owned plan state |
+| `plan_update_mode` | `Literal["full", "content", "markdown"]` | Legacy checklist, identified checklist, or Markdown plan rendering with capability fallback |
+| `plan_id` | `str` | Stable identifier for content plan updates |
+| `plan_markdown_path` | `str \| None` | Absolute path attached to a Markdown plan |
 | `native_plan_additional_instructions` | `str \| None` | Extra guidance appended to the adapter’s native ACP plan summary without replacing core tool-usage guidance |
 | `native_plan_persistence_provider` | `NativePlanPersistenceProvider \| None` | Callback for persisting native ACP plan state |
 | `approval_bridge` | `ApprovalBridge \| None` | Live ACP approval workflow |
@@ -2410,11 +2435,7 @@ class ClientAwareExtensions:
             raise RequestError.method_not_found(method)
 
         return {
-            "clientName": (
-                context.client_info.name
-                if context.client_info is not None
-                else None
-            ),
+            "clientName": (context.client_info.name if context.client_info is not None else None),
             "protocolVersion": context.protocol_version,
         }
 
@@ -2456,7 +2477,9 @@ graph state, and private runtime helpers.
 - `authenticate(method_id)` executes the selected method and returns an
   optional `AuthenticateResponse`.
 
-Methods can be agent-managed, environment-variable based, or terminal based.
+Methods can be agent-managed or terminal based. The SDK removed the former
+`EnvVarAuthMethod`; credential acquisition now belongs to the chosen application
+or terminal flow rather than an environment-variable descriptor.
 The provider methods may be synchronous or asynchronous.
 
 ```python
@@ -2465,9 +2488,8 @@ import os
 from acp.exceptions import RequestError
 from acp.schema import (
     AuthenticateResponse,
-    AuthEnvVar,
+    AuthMethodAgent,
     ClientCapabilities,
-    EnvVarAuthMethod,
 )
 from pydantic_acp import AuthenticationMethod
 
@@ -2478,12 +2500,10 @@ class EnvironmentAuthenticationProvider:
     ) -> tuple[AuthenticationMethod, ...]:
         del client_capabilities
         return (
-            EnvVarAuthMethod(
+            AuthMethodAgent(
                 id="acme-token",
                 name="Acme API token",
                 description="Authenticate the ACP agent with an Acme token.",
-                vars=[AuthEnvVar(name="ACME_API_TOKEN", label="API token")],
-                type="env_var",
             ),
         )
 
@@ -2519,6 +2539,19 @@ shown and does not re-run `get_auth_methods()` during authentication.
 Do not put credentials in auth method metadata, extension results, logs, or
 session metadata. Auth method descriptors advertise how authentication works;
 secret acquisition and storage remain client or application responsibilities.
+
+### Logout
+
+An authentication provider may additionally implement `LogoutProvider.logout()`.
+The adapter advertises `agentCapabilities.auth.logout` only when that optional
+contract is present, delegates the call, and otherwise returns `method_not_found`.
+The method may return `LogoutResponse`, `None`, or an awaitable of either.
+
+Logout must invalidate the same application-owned authentication state used by
+session construction. For example, an authenticated factory can check that state
+and raise `RequestError.auth_required()` before constructing a new agent. The
+adapter does not infer login state from tokens or automatically revoke application
+credentials. Existing session policy remains application-owned.
 
 ## Choosing The Correct Seam
 
@@ -2752,9 +2785,9 @@ Each session carries the information needed to:
 - keep plan state stable across prompts
 - reflect mode, model, and approval metadata accurately
 
-## ACP 0.12 Session Contract
+## ACP SDK 1.1 Session Contract
 
-`pydantic-acp` targets ACP Python SDK `0.12.1` and schema v1.19. Model selection is a
+`pydantic-acp` targets ACP Python SDK `1.1.0` and schema v1.35.0. Model selection is a
 session config option, not a `session/set_model` RPC. Configure a concrete
 model only when the adapter exposes a selectable `"model"` option; otherwise
 keep the agent default with `AcpProvider.model()` or `create_acp_model(...)`
@@ -2792,10 +2825,11 @@ ACP client-supplied MCP servers are stored in `session.mcp_servers` so load, for
 `/mcp-servers` can reflect the same session surface. They become runnable Pydantic AI MCP tools
 only when the agent build includes `SessionMcpBridge`.
 
-ACP 0.12 also permits an ACP-transport descriptor. It is preserved across the
+ACP also permits an ACP-transport descriptor. It is preserved across the
 session lifecycle so the hosting application can retain its identity and
 metadata, but `pydantic-acp` does not connect it or advertise
-`McpCapabilities.acp`: the SDK does not expose a public ACP MCP router yet.
+`McpCapabilities.acp`. The SDK now exposes stateless ACP MCP routes, but they
+require an application-owned routing implementation beyond `SessionMcpBridge`.
 
 ```python
 from acp.schema import AcpMcpServer
@@ -2857,8 +2891,44 @@ host UI.
 - fork
 - resume
 - close
+- delete
 
 When a stored session is loaded or resumed, the adapter can replay transcript and history state so the client sees a consistent session surface.
+
+`close_session()` cancels active work, waits for cleanup, invokes source and bridge
+lifecycle hooks, and retains stored history. Load or resume reactivates the session.
+`delete_session()` also removes that history and is idempotent for unknown IDs.
+
+## Client System Prompts
+
+`AdapterConfig(allow_system_prompt=True)` is an explicit factory/source contract.
+The adapter then advertises client system-prompt support and persists the supplied
+`SystemPrompt` on session setup. The factory must call
+`session.render_system_prompt(default_instructions)` when constructing its Agent.
+Append combines default and client instructions; override replaces the defaults.
+Unsupported modes and non-text system content are rejected.
+
+## Notices, Compaction, And Child Tasks
+
+Session-aware code can use `await session.emit_notice(title, description=..., severity=...)`
+for live notices and `await session.emit_compaction(compaction_id, status, summary=...)`
+for actual compaction events. Both return whether an event was sent and require
+the corresponding current client capability. Notices are never added to conversation
+history. Compaction updates are retained; replay filters them for the newly negotiated
+client rather than assuming the original client's capabilities.
+
+`session.emit_subagent(update)` reports application-owned child identities and state
+only to a subagent-capable client. Associations are retained for parent replay.
+Children are not independent top-level conversations: client-initiated child load,
+resume, prompt, close, and delete operations are rejected. A child without advertised
+cancel support cannot be cancelled by the client.
+
+## Markdown Plans
+
+Choose `AdapterConfig(plan_update_mode="markdown")` to send `session.plan_markdown`
+as an identified Markdown plan. `plan_markdown_path` optionally attaches an absolute
+file path. Clients without the `plan` capability still receive the legacy checklist;
+identified checklist and removal behavior remain available through `"content"` mode.
 
 ## Session Stores
 
@@ -4794,8 +4864,8 @@ The evaluation objects are intentionally UI-friendly:
 
 ```python
 evaluation = strict_policy.evaluate_command(
-    'python',
-    args=['../scripts/build.py'],
+    "python",
+    args=["../scripts/build.py"],
     session_cwd=session.cwd,
     workspace_root=session.cwd,
 )
@@ -4816,14 +4886,14 @@ from pydantic_acp import HostAccessPolicy
 
 policy = HostAccessPolicy.strict()
 evaluation = policy.evaluate_path(
-    '../notes.txt',
-    session_cwd=Path('/workspace/app'),
-    workspace_root=Path('/workspace/app'),
+    "../notes.txt",
+    session_cwd=Path("/workspace/app"),
+    workspace_root=Path("/workspace/app"),
 )
 
-assert evaluation.disposition == 'deny'
+assert evaluation.disposition == "deny"
 assert evaluation.should_deny
-assert 'outside_cwd' in evaluation.risk_codes
+assert "outside_cwd" in evaluation.risk_codes
 ```
 
 ### Evaluation Surfaces
@@ -4892,8 +4962,8 @@ host = ClientHostContext.from_session(
 )
 
 evaluation = policy.evaluate_command(
-    'python',
-    args=['../scripts/build.py'],
+    "python",
+    args=["../scripts/build.py"],
     session_cwd=session.cwd,
     workspace_root=session.cwd,
 )
@@ -5025,6 +5095,8 @@ Plan-related fields:
 - `plan_provider`
 - `native_plan_persistence_provider`
 - `native_plan_additional_instructions`
+- `plan_update_mode`: `full`, `content`, `markdown`, or `auto`
+- `plan_markdown_path`: optional absolute path for Markdown plans
 
 Approval-related field:
 
@@ -5058,6 +5130,11 @@ events, project those events explicitly instead of flattening them into generic
 text.
 
 ## Persistence And Replay
+
+`allow_system_prompt=True` enables client-provided system prompts for a session-aware graph
+factory or custom source. Static graphs reject this option because their compiled instructions
+cannot be replaced by the adapter. The factory must build its graph with
+`session.render_system_prompt(default_instructions)` to honor append and override semantics.
 
 Session durability is controlled by:
 
@@ -5140,13 +5217,14 @@ Supported lifecycle operations:
 - fork session
 - resume session
 - close session
+- delete session
 
 This is not transport bookkeeping. Session state affects graph rebuilds,
 projection behavior, plan state, and config surface.
 
-## ACP 0.12 Session Contract
+## ACP v1 Session Contract
 
-`langchain-acp` targets ACP Python SDK `0.12.1` and schema v1.19. The adapter uses
+`langchain-acp` targets ACP Python SDK `1.1.0` and schema v1.35.0. The adapter uses
 `session/set_config_option` for model and mode selection; the removed
 `session/set_model` RPC is not sent on the wire. Config options are emitted
 only when the client advertises `session.configOptions`, and boolean options
@@ -5155,7 +5233,9 @@ also require `session.configOptions.boolean`.
 `AdapterConfig(plan_update_mode="full")` remains the default. Set
 `plan_update_mode="content"` only when incremental plan reconciliation is
 useful: the adapter emits `plan_update` and `plan_removed` when the client
-advertises `plan`, otherwise it safely falls back to the full `plan` update.
+advertises `plan`, otherwise it safely falls back to the full `plan` update. `markdown` sends
+the stored Markdown plan; `auto` prefers Markdown when available. An optional absolute
+`plan_markdown_path` supplies the backing file path without replacing the inline content.
 
 ## SessionStore
 
@@ -5178,6 +5258,7 @@ Stored session state includes:
 - session-local mode id
 - config values
 - plan state
+- client system prompt
 
 `FileSessionStore` persists those values as local JSON files. File-backed session ids are restricted
 to ASCII letters, digits, `_`, and `-`, with a 128-character limit, so a client-supplied session id
@@ -5198,10 +5279,10 @@ session input without losing them across reconnects.
 
 ## ACP-Transport MCP Descriptors
 
-ACP 0.12 accepts an `AcpMcpServer` descriptor during session creation. The
+ACP accepts an `AcpMcpServer` descriptor during session creation. The
 adapter preserves it in session state and exposes it through `/mcp-servers`,
-but does not create a connection or advertise `McpCapabilities.acp`: the ACP
-Python SDK has no public MCP router for that transport.
+but does not create a connection or advertise `McpCapabilities.acp`. The adapter does not
+implement the SDK's experimental stateless MCP-over-ACP router.
 
 ```python
 from acp.schema import AcpMcpServer
@@ -5268,6 +5349,44 @@ LangChain session lifecycle is tied to graph ownership:
 If session state should change the upstream graph, use `graph_factory=` or a
 custom `GraphSource`.
 
+### Client System Prompts
+
+Enable `AdapterConfig(allow_system_prompt=True)` only with a factory or custom source that
+honors the session prompt. Pass `session.render_system_prompt(default_instructions)` to
+`create_agent(system_prompt=...)` or `create_deep_agent(system_prompt=...)`. The helper appends
+the client's text or replaces the defaults for `override`; unsupported modes and non-text
+blocks are rejected before changing session state. The typed prompt persists across reloads.
+
+### Notices And Compaction
+
+`await session.emit_notice("Retrying", severity="warning")` sends a live notification only
+when the client advertises `session.notices`. Notices are excluded from transcript replay.
+`await session.emit_compaction("compact-1", "completed", summary=[TextContentBlock(text="...")])`
+reports actual compaction only when `session.compaction` is advertised and retains the update
+for replay. Both methods return whether an update was sent.
+
+DeepAgents summary events are mapped automatically from their real summarization state.
+Repeated updates carrying the same summary are deduplicated per session.
+
+### DeepAgents Child Sessions
+
+When a client advertises `subagents`, completed DeepAgents `task` calls with a real checkpoint
+namespace announce a child session and attach its session reference to the tool result.
+Loading the parent replays the child association and retained actual LangGraph checkpoint
+history to a client that supports subagents. Child sessions are excluded from the top-level
+session list. Client-initiated child loading, resuming, prompting, closing, and deleting are
+rejected; loading and resuming would attach a runtime and are not read-only operations.
+A source must retain its graph checkpointer for child history to remain available.
+
+### Closing And Resource Ownership
+
+`session/close` cancels active graph work and waits for its cleanup while retaining session
+history for later loading or resuming. A custom source can implement `GraphSessionLifecycle.close_session(session)` to release
+resources it owns. The adapter does not close shared application resources implicitly.
+`session/delete` additionally removes the selected session, child-session records, and any
+adapter-owned checkpoint history. Deletion is idempotent for unknown session IDs; an external
+checkpoint backend remains application-owned.
+
 ## Example: Durable Session Store
 
 ```python
@@ -5297,8 +5416,14 @@ run_acp(graph_factory=graph_from_session, config=config)
 ## Fork And Resume Semantics
 
 Forking clones the persisted ACP session state into a new session id and new
-`cwd`. Resuming keeps the original session identity and reloads the persisted
-state.
+`cwd`, and copies the graph's latest completed checkpoint through public LangGraph APIs.
+Forking while graph work is pending or interrupted is rejected rather than creating an
+unresumable branch. Resuming keeps the original session identity and reloads the persisted state.
+
+Graphs without an application-provided checkpointer share an adapter-owned in-memory
+checkpointer keyed by session ID. This retains actual model history across factory rebuilds
+and prompt turns. Persisted ACP transcripts do not replace a durable graph checkpointer:
+provide one in the graph factory when graph execution state must survive a process restart.
 
 Use:
 
@@ -6089,6 +6214,19 @@ Keeping them separate avoids two bad outcomes:
 - `grep`
 - `ls`
 - `execute`
+- `delete`
+- `task`
+- `compact_conversation`
+
+The preset preserves zero-based `read_file.offset` as a one-based ACP source location. Embedded
+image and audio result blocks remain typed media; external media URLs are not fetched by the
+projection layer. Tool starts and updates include the programmatic `name` independently of
+their human-readable title.
+
+LangChain standard reasoning blocks are emitted as `agent_thought_chunk` updates and retained
+for transcript replay. `StructuredEventProjectionMap` also accepts standard `notice`,
+`compaction_update`, and `compaction_summary_chunk` events; the runtime checks the negotiated
+client capabilities before sending them.
 
 Use it when a DeepAgents graph should preserve familiar ACP tool rendering
 without turning DeepAgents policy into the generic default.
@@ -6177,8 +6315,9 @@ The helper centralizes the backend-specific behavior that should stay stable:
 - explicit Responses Lite request assembly when selected
 
 OpenAI SDK transport clients and auth-refresh clients have separate ownership.
-For OpenAI SDK 3.x, pass `openai.DefaultAsyncHttpxClient` as `http_client=` and
-a standard `httpx.AsyncClient` as `auth_http_client=` when customization is
+OpenAI SDK 3.63 accepts native `httpx2` clients and existing `httpx` clients as
+`http_client=`. The default is `openai.DefaultAsyncHttpxClient`. Pass a standard
+`httpx.AsyncClient` as `auth_http_client=` when customization is
 needed. Closing an owned helper client closes both resources; borrowed clients
 remain caller-owned.
 
@@ -6420,6 +6559,9 @@ framework target still needs adapter dispatch:
 acpkit serve examples.pydantic.finance_agent:acp_agent --host 0.0.0.0 --port 8080
 ```
 
+ACP Kit servers negotiate the `acp.v1` WebSocket subprotocol when a client requests it. Clients
+that omit a subprotocol remain supported.
+
 Expose a stdio ACP command:
 
 ```bash
@@ -6469,7 +6611,7 @@ Expose an in-memory ACP agent on the remote host:
 ```python
 from acpremote import serve_acp
 
-server = await serve_acp(agent=my_acp_agent, host='127.0.0.1', port=8080)
+server = await serve_acp(agent=my_acp_agent, host="127.0.0.1", port=8080)
 await server.serve_forever()
 ```
 
@@ -6479,8 +6621,8 @@ Expose a stdio ACP command instead of an in-memory agent:
 from acpremote import serve_command
 
 server = await serve_command(
-    ['npx', '@zed-industries/codex-acp'],
-    host='127.0.0.1',
+    ["npx", "@zed-industries/codex-acp"],
+    host="127.0.0.1",
     port=8080,
 )
 await server.serve_forever()
@@ -6492,7 +6634,7 @@ Mirror a remote ACP endpoint back into a local stdio ACP server:
 from acp import run_agent
 from acpremote import connect_acp
 
-agent = connect_acp('ws://127.0.0.1:8080/acp/ws')
+agent = connect_acp("ws://127.0.0.1:8080/acp/ws")
 await run_agent(agent)
 ```
 
@@ -6509,15 +6651,24 @@ client-host passthrough model:
 from acpremote import TransportOptions, connect_acp
 
 agent = connect_acp(
-    'ws://127.0.0.1:8080/acp/ws',
-    options=TransportOptions(host_ownership='client_passthrough'),
+    "ws://127.0.0.1:8080/acp/ws",
+    options=TransportOptions(host_ownership="client_passthrough"),
 )
 ```
 
+Only filesystem and terminal capabilities are restricted by remote host ownership.
+Plan, elicitation, session notices, compaction, and subagent capabilities retain
+their negotiated values. Latency tracking also preserves callback forwarding.
+
+The proxy forwards SDK 1.1 session deletion and logout, as well as upstream
+optional archive, status, title, provider and MCP routes. An optional route still
+requires upstream support and its advertised capability; forwarding does not
+implement that capability for the upstream runtime.
+
 ## Typical End-To-End Flows
 
-ACP Python SDK 0.11 keeps the receiving `elicitation/create` route behind its
-unstable-protocol flag. Enable it on the client connection receiving the
+ACP Python SDK 1.1 marks `elicitation/create` and MCP callbacks as unstable.
+Enable unstable-protocol handling on the client connection receiving the
 request from the upstream agent. The sending agent does not need an agent-side
 flag merely to call `create_elicitation()` or `ask_choice()`. Capability
 negotiation remains separate: the receiving client must also advertise the
@@ -6622,7 +6773,7 @@ remote host instead of the local client machine.
 from acpremote import TransportOptions, connect_acp
 
 agent = connect_acp(
-    'ws://127.0.0.1:8080/acp/ws',
+    "ws://127.0.0.1:8080/acp/ws",
     options=TransportOptions(
         emit_latency_meta=True,
         emit_latency_projection=True,
@@ -6645,7 +6796,7 @@ Current transport behavior is intentionally narrow:
 - one WebSocket text message carries one ACP JSON message
 - binary WebSocket frames are rejected
 - transport limits are configurable through `TransportOptions`
-- bearer token auth is optional
+- bearer token auth is optional; the token is read from the `Authorization: Bearer <token>` header or, for browser clients that cannot set headers, from a `bearer.<token>` entry in `Sec-WebSocket-Protocol` (the server only echoes `acp.v1`, never the token)
 - metadata and health endpoints are served alongside the WebSocket transport
 
 ## Documented Remote-Host Flows
@@ -6663,13 +6814,13 @@ The documented flows cover both supported remote-host stories:
 3. mirror it locally with `acpkit run --addr ...`, `acpremote mirror ...`, or `connect_acp(...)`
 4. or skip adaptation entirely and expose a native ACP stdio command directly through `acpremote expose ...` or `serve_command(...)`
 
-### ACP 0.12 Web Transports
+### ACP Web Transports
 URL: https://vcoderun.github.io/acpkit/web-transports/
 Source: `docs/web-transports.md`
 
-# ACP 0.12 Web Transports
+# ACP Web Transports
 
-ACP Kit adapters target `agent-client-protocol==0.12.1`. The SDK adds experimental
+ACP Kit adapters target `agent-client-protocol==1.1.0`. The SDK provides
 Streamable HTTP and WebSocket transports without changing the adapter contract:
 `create_acp_agent(...)` still returns an ACP `Agent`, and the SDK owns the network
 connection.
@@ -6742,7 +6893,7 @@ ws_connection = connect_to_agent(client, ws_transport)
 
 Call `initialize(...)` before session methods and close the ACP connection when the
 client is finished. The SDK transport owns framing, connection IDs, SSE streams,
-cookies, and the ordered delivery fix shipped in `0.12.1`.
+cookies, and ordered delivery.
 
 ## Relationship To `acpremote`
 
@@ -6750,7 +6901,7 @@ The official ACP web transport and `acpremote` solve different deployment proble
 
 | Surface | Use it for |
 |---|---|
-| ACP 0.12 web transport | A native ASGI ACP endpoint and standard SDK clients |
+| ACP SDK web transport | A native ASGI ACP endpoint and standard SDK clients |
 | `acpremote` | stdio command mirroring, bearer auth, metadata discovery, transport limits, and host-ownership policy |
 
 Do not point an official SDK client at an `acpremote` metadata endpoint. Use the ACP
@@ -6759,7 +6910,7 @@ the extra proxy semantics are required.
 
 ## Schema Compatibility
 
-ACP 0.12 uses schema v1.19. ACP Kit accounts for the renamed Python fields while
+ACP SDK 1.1 uses schema v1.35.0. ACP Kit accounts for the Python fields while
 preserving their wire aliases:
 
 - plan updates use `plan_id` and serialize as `planId`
@@ -7057,15 +7208,13 @@ This is the right seam when the agent is not truly static, for example:
 ```python
 from pydantic_acp import AcpSessionContext
 
-def build_agent(session: AcpSessionContext) -> Agent[None, str]:
-    ...
+def build_agent(session: AcpSessionContext) -> Agent[None, str]: ...
 ```
 
 The return value must be a `pydantic_ai.Agent`. Async factories are also supported:
 
 ```python
-async def build_agent(session: AcpSessionContext) -> Agent[None, str]:
-    ...
+async def build_agent(session: AcpSessionContext) -> Agent[None, str]: ...
 ```
 
 The parameterization comes from `session`, not from arbitrary extra function arguments.
@@ -7802,6 +7951,9 @@ ACP Kit is tested primarily at the public behavior boundary, not by deeply mocki
 
 That matters for an adapter: correctness lives in session behavior, ACP updates, approvals, plan state, and tool projection more than in any one private helper.
 
+Warnings fail tests by default. Compatibility tests explicitly assert expected
+deprecations with `pytest.warns`; resource warnings must be fixed at their owner.
+
 ## What The Suite Covers
 
 The adapter suites cover both runtime families:
@@ -7847,7 +7999,7 @@ make check-pydantic-ai-matrix
 ```
 
 This runs the Pydantic adapter runtime tests and type checks independently
-against Pydantic AI 2.9.0 through 2.63.0. The same matrix runs
+against Pydantic AI 2.78.0 with Harness 0.78.0. The same matrix runs
 in CI. Add a version only after both parts pass.
 
 LangChain stack compatibility checks:
@@ -7856,9 +8008,19 @@ LangChain stack compatibility checks:
 make check-langchain-stack
 ```
 
-This runs the LangChain adapter tests and type checks with LangChain 1.4.7, LangGraph 1.2.18, and
-DeepAgents 0.7.32 in one resolver environment. The suite constructs a real DeepAgents graph and
+This runs the LangChain adapter tests and type checks with LangChain 1.5.2, LangGraph 1.2.25, and
+DeepAgents 0.7.44 in one resolver environment. The suite constructs a real DeepAgents graph and
 checks its ACP lifecycle and built-in tool projections.
+
+Audit the lockfile's dependencies against published security advisories:
+
+```bash
+make check-security
+```
+
+The audit exports the locked graph with hashes and does not resolve or install
+alternative dependency versions. Workspace source packages are excluded from the
+registry audit. The same check runs in CI.
 
 Branch coverage for the adapter packages:
 
@@ -7886,11 +8048,11 @@ make check-coverage
 Focused adapter suites:
 
 ```bash
-python3.11 -B -m pytest tests/pydantic tests/test_acpkit_cli.py -q
+uv run --extra dev pytest tests/pydantic tests/test_acpkit_cli.py -q
 ```
 
 ```bash
-python3.11 -B -m pytest tests/langchain tests/test_native_langchain_agent.py -q
+uv run --extra dev pytest tests/langchain tests/test_native_langchain_agent.py -q
 ```
 
 ## Test Style
@@ -8016,9 +8178,9 @@ async def confirm(session: AcpSessionContext) -> None:
 
 - Python 3.11 through 3.13
 - Pydantic AI 2.0.0 through 2.9.1
-- LangChain 1.4.7 or newer
-- LangGraph 1.2.18 or newer
-- DeepAgents 0.7.32 or newer through the optional extra
+- LangChain 1.3.11 or newer
+- LangGraph 1.2.7 or newer
+- DeepAgents 0.6.12 or newer through the optional extra
 - ACP Python SDK 0.11.0
 
 The release validation suite covers all repository tests with 100% line
@@ -8054,9 +8216,9 @@ The release gate covers:
 
 - Python 3.11 through 3.13
 - Pydantic AI 2.0 through 2.4
-- LangChain 1.4.7
-- LangGraph 1.2.18
-- DeepAgents 0.7.32
+- LangChain 1.3.11
+- LangGraph 1.2.7
+- DeepAgents 0.6.12
 - ACP Python SDK 0.9.0
 
 ## Migration Notes
@@ -8105,9 +8267,9 @@ The release gate covers:
 
 - Python 3.11 through 3.13
 - Pydantic AI 2.0 through 2.4
-- LangChain 1.4.7
-- LangGraph 1.2.18
-- DeepAgents 0.7.32
+- LangChain 1.3.11
+- LangGraph 1.2.7
+- DeepAgents 0.6.12
 - ACP Python SDK 0.9.0
 
 ## Stable Surface

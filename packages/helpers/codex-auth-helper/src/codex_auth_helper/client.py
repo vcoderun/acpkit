@@ -2,15 +2,16 @@ from __future__ import annotations as _annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, suppress
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 from uuid import uuid4
 
 import httpx
+import httpx2
 from openai import (
     AsyncOpenAI,
     AuthenticationError,
@@ -20,10 +21,13 @@ from openai import (
     OpenAI,
 )
 from openai._models import FinalRequestOptions
-from typing_extensions import override
+from pydantic_ai.exceptions import ModelConnectionError
+from typing_extensions import Unpack, override
 
-from ._event_loops import loop_has_stopped
+from ._client_options import AsyncClientCopyOptions, ClientOptions, SyncClientCopyOptions
+from ._event_loops import close_on_loop_shutdown, loop_has_stopped
 from ._headers import CODEX_USER_AGENT, codex_request_headers
+from ._request_auth import RequestAuthContext
 from ._responses_lite import (
     RESPONSES_LITE_HEADER,
     CodexResponsesTransport,
@@ -138,13 +142,26 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         owns_http_client: bool,
         transport: CodexResponsesTransport = "responses",
         transport_observer: CodexResponsesTransportObserver | None = None,
+        api_key: object | None = None,
+        admin_api_key: str | None = None,
+        workload_identity: object | None = None,
+        provider: object | None = None,
+        _owns_token_manager: bool = True,
+        **options: Unpack[ClientOptions],
     ) -> None:
         _validate_transport(transport)
+        _validate_codex_credentials(
+            api_key, token_manager.get_access_token, admin_api_key, workload_identity, provider
+        )
         self.token_manager = token_manager
+        self._request_auth = RequestAuthContext()
+        self._owns_token_manager = _owns_token_manager
         self._owns_http_client = owns_http_client
+        self._http_client_owner: CodexAsyncOpenAI | None = None
         self.responses_transport: CodexResponsesTransport = transport
         self.responses_transport_observer = transport_observer
         self._http_client_loop: asyncio.AbstractEventLoop | None = None
+        self._http_client_cleanup: AsyncGenerator[None] | None = None
         self._turn_context = ResponsesTurnContext()
         super().__init__(
             api_key=token_manager.get_access_token,
@@ -153,6 +170,7 @@ class CodexAsyncOpenAI(AsyncOpenAI):
             # itself from its finalizer on whichever loop runs then, including after its own
             # loop has stopped. This client is closed by `close`.
             http_client=http_client if http_client is not None else DefaultAsyncHttpxClient(),
+            **options,
         )
         self._http_responses = self.responses
         self._responses_session_var: ContextVar[_ResponsesSessionState | None] = ContextVar(
@@ -161,6 +179,19 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         )
         self.__dict__["responses"] = _CodexAsyncResponsesProxy(self)
 
+    @override
+    def copy(self, **options: Unpack[AsyncClientCopyOptions]) -> Self:
+        extra = _copy_construction_options(self, options.get("_extra_kwargs"))
+        copy_options: AsyncClientCopyOptions = {**options, "_extra_kwargs": extra}
+        copied = super().copy(**copy_options)
+        copied._turn_context = self._turn_context
+        copied._responses_session_var = self._responses_session_var
+        if copied._client is self._client:
+            copied._http_client_owner = self._http_client_owner or self
+        return copied
+
+    with_options = copy
+
     @asynccontextmanager
     async def responses_session(
         self,
@@ -168,7 +199,7 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         connection: CodexResponsesConnection = "http",
         fallback: CodexResponsesFallback = "error",
         isolate: bool = False,
-    ) -> AsyncIterator[CodexResponsesSessionInfo]:
+    ) -> AsyncGenerator[CodexResponsesSessionInfo]:
         validate_responses_connection(connection, fallback)
         if connection == "websocket" and self.responses_transport == "responses_lite":
             raise ValueError("`responses_lite` does not support the WebSocket connection.")
@@ -244,7 +275,7 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         return True
 
     @asynccontextmanager
-    async def responses_turn(self) -> AsyncIterator[None]:
+    async def responses_turn(self) -> AsyncGenerator[None]:
         """Scope server routing state to one user turn, including its tool calls."""
         with self._turn_context.scope():
             yield
@@ -509,6 +540,11 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         return prepared
 
     @override
+    async def _prepare_request(self, request: httpx2.Request) -> None:
+        await super()._prepare_request(request)
+        self._request_auth.capture(request)
+
+    @override
     async def request(
         self,
         cast_to: type[Any],
@@ -517,24 +553,31 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         stream: bool = False,
         stream_cls: Any = None,
     ) -> Any:
-        self._use_http_client_on_current_loop()
+        await self._use_http_client_on_current_loop()
         recovery = iter((False, True))
         while True:
-            try:
-                return await super().request(cast_to, options, stream=stream, stream_cls=stream_cls)
-            except AuthenticationError as exc:
-                request = exc.response.request
-                rejected = _bearer_token(request)
-                if not _can_recover_auth(request, options, self.base_url) or rejected is None:
-                    raise
-                token = None
-                while token is None:
-                    refresh = next(recovery, None)
-                    if refresh is None:
-                        raise
-                    token = await self.token_manager.recover_after_unauthorized(
-                        rejected, refresh=refresh
+            with self._request_auth.attempt() as auth:
+                try:
+                    return await super().request(
+                        cast_to, options.model_copy(), stream=stream, stream_cls=stream_cls
                     )
+                except AuthenticationError as exc:
+                    request = exc.response.request
+                    rejected = auth.token
+                    if (
+                        not _can_recover_auth(request, options, self.base_url)
+                        or _has_authorization(self._custom_headers)
+                        or rejected is None
+                    ):
+                        raise
+                    token = None
+                    while token is None:
+                        refresh = next(recovery, None)
+                        if refresh is None:
+                            raise
+                        token = await self.token_manager.recover_after_unauthorized(
+                            rejected, refresh=refresh
+                        )
 
     @override
     async def _process_response(self, *, response: Any, **kwargs: Any) -> Any:
@@ -544,21 +587,32 @@ class CodexAsyncOpenAI(AsyncOpenAI):
                 turn.capture(response.headers)
         return await super()._process_response(response=response, **kwargs)
 
-    def _use_http_client_on_current_loop(self) -> None:
+    async def _use_http_client_on_current_loop(self) -> None:
         """Replace the owned HTTP client once the loop it last ran on has stopped."""
+        if self._http_client_owner is not None:
+            await self._http_client_owner._use_http_client_on_current_loop()
+            self._client = self._http_client_owner._client
+            return
         loop = asyncio.get_running_loop()
         if self._owns_http_client and loop_has_stopped(self._http_client_loop, loop):
             self._client = DefaultAsyncHttpxClient()
+        if self._owns_http_client and self._http_client_loop is not loop:
+            self._http_client_cleanup = close_on_loop_shutdown(self._client)
+            await anext(self._http_client_cleanup)
         self._http_client_loop = loop
 
     @override
     async def close(self) -> None:
-        # A client whose loop has stopped cannot close its connections; they went with the loop.
+        # Bound clients are closed by shutdown_asyncgens before their loop stops.
         if self._owns_http_client and not loop_has_stopped(
             self._http_client_loop, asyncio.get_running_loop()
         ):
-            await super().close()
-        await self.token_manager.close()
+            if self._http_client_cleanup is None:
+                await super().close()
+            else:
+                await self._http_client_cleanup.aclose()
+        if self._owns_token_manager:
+            await self.token_manager.close()
 
 
 class CodexOpenAI(OpenAI):
@@ -570,9 +624,20 @@ class CodexOpenAI(OpenAI):
         token_manager: CodexTokenManager,
         owns_http_client: bool,
         transport: CodexResponsesTransport = "responses",
+        api_key: object | None = None,
+        admin_api_key: str | None = None,
+        workload_identity: object | None = None,
+        provider: object | None = None,
+        _owns_token_manager: bool = True,
+        **options: Unpack[ClientOptions],
     ) -> None:
         _validate_transport(transport)
+        _validate_codex_credentials(
+            api_key, token_manager.get_access_token_sync, admin_api_key, workload_identity, provider
+        )
         self.token_manager = token_manager
+        self._request_auth = RequestAuthContext()
+        self._owns_token_manager = _owns_token_manager
         self._owns_http_client = owns_http_client
         self.responses_transport: CodexResponsesTransport = transport
         self._turn_context = ResponsesTurnContext()
@@ -580,7 +645,18 @@ class CodexOpenAI(OpenAI):
             api_key=token_manager.get_access_token_sync,
             base_url=base_url,
             http_client=http_client,
+            **options,
         )
+
+    @override
+    def copy(self, **options: Unpack[SyncClientCopyOptions]) -> Self:
+        extra = _copy_construction_options(self, options.get("_extra_kwargs"))
+        copy_options: SyncClientCopyOptions = {**options, "_extra_kwargs": extra}
+        copied = super().copy(**copy_options)
+        copied._turn_context = self._turn_context
+        return copied
+
+    with_options = copy
 
     @property
     @override
@@ -598,6 +674,11 @@ class CodexOpenAI(OpenAI):
             return prepare_responses_lite_options(prepared)
         return prepared
 
+    @override
+    def _prepare_request(self, request: httpx2.Request) -> None:
+        super()._prepare_request(request)
+        self._request_auth.capture(request)
+
     def responses_turn(self) -> AbstractContextManager[None]:
         """Scope server routing state to one synchronous user turn."""
         return self._turn_context.scope()
@@ -613,21 +694,28 @@ class CodexOpenAI(OpenAI):
     ) -> Any:
         recovery = iter((False, True))
         while True:
-            try:
-                return super().request(cast_to, options, stream=stream, stream_cls=stream_cls)
-            except AuthenticationError as exc:
-                request = exc.response.request
-                rejected = _bearer_token(request)
-                if not _can_recover_auth(request, options, self.base_url) or rejected is None:
-                    raise
-                token = None
-                while token is None:
-                    refresh = next(recovery, None)
-                    if refresh is None:
-                        raise
-                    token = self.token_manager.recover_after_unauthorized_sync(
-                        rejected, refresh=refresh
+            with self._request_auth.attempt() as auth:
+                try:
+                    return super().request(
+                        cast_to, options.model_copy(), stream=stream, stream_cls=stream_cls
                     )
+                except AuthenticationError as exc:
+                    request = exc.response.request
+                    rejected = auth.token
+                    if (
+                        not _can_recover_auth(request, options, self.base_url)
+                        or _has_authorization(self._custom_headers)
+                        or rejected is None
+                    ):
+                        raise
+                    token = None
+                    while token is None:
+                        refresh = next(recovery, None)
+                        if refresh is None:
+                            raise
+                        token = self.token_manager.recover_after_unauthorized_sync(
+                            rejected, refresh=refresh
+                        )
 
     @override
     def _process_response(self, *, response: Any, **kwargs: Any) -> Any:
@@ -641,13 +729,47 @@ class CodexOpenAI(OpenAI):
     def close(self) -> None:
         if self._owns_http_client:
             super().close()
-        if self.token_manager.owns_http_client:
+        if self._owns_token_manager and self.token_manager.owns_http_client:
             try:
                 loop = asyncio.get_running_loop()
             except RuntimeError:
                 asyncio.run(self.token_manager.close())
             else:
                 loop.create_task(self.token_manager.close())
+
+
+def _validate_codex_credentials(
+    api_key: object,
+    expected_api_key: object,
+    admin_api_key: str | None,
+    workload_identity: object,
+    provider: object,
+) -> None:
+    if (
+        api_key is not None
+        and api_key != expected_api_key
+        or admin_api_key is not None
+        or workload_identity is not None
+        or provider is not None
+    ):
+        raise ValueError("Codex clients use their token manager; credentials cannot be replaced.")
+
+
+def _copy_construction_options(
+    client: CodexAsyncOpenAI | CodexOpenAI, extra: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    supplied = dict(extra or {})
+    owned = {
+        "token_manager": client.token_manager,
+        "owns_http_client": False,
+        "_owns_token_manager": False,
+        "transport": client.responses_transport,
+    }
+    if isinstance(client, CodexAsyncOpenAI):
+        owned["transport_observer"] = client.responses_transport_observer
+    if supplied.keys() & owned.keys():
+        raise ValueError("Client copies cannot replace Codex authentication or ownership options.")
+    return {**supplied, **owned}
 
 
 def create_codex_async_openai(
@@ -729,15 +851,13 @@ def _is_responses_request(request: Any, base_url: Any) -> bool:
 
 
 def _can_recover_auth(request: Any, options: FinalRequestOptions, base_url: Any) -> bool:
-    headers = _mapping_or_empty(options.headers)
-    return _is_responses_request(request, base_url) and not any(
-        key.lower() == "authorization" for key in headers
+    return _is_responses_request(request, base_url) and not _has_authorization(
+        _mapping_or_empty(options.headers)
     )
 
 
-def _bearer_token(request: Any) -> str | None:
-    value = request.headers.get("authorization", "")
-    return value[7:] if value.startswith("Bearer ") and len(value) > 7 else None
+def _has_authorization(headers: Mapping[str, Any]) -> bool:
+    return any(key.lower() == "authorization" for key in headers)
 
 
 def _handshake_status(error: Exception) -> int | None:
@@ -792,12 +912,17 @@ def _transient_response_failure(exc: Exception) -> bool:
         ),
     ):
         return False
-    if isinstance(exc, (CodexResponsesConnectionError, CodexResponsesProtocolError)):
+    if isinstance(
+        exc, (CodexResponsesConnectionError, CodexResponsesProtocolError, ModelConnectionError)
+    ):
         return isinstance(exc.__cause__, Exception) and _transient_response_failure(exc.__cause__)
     status = _handshake_status(exc)
     if status is not None:
         return status in {408, 429} or status >= 500
-    return isinstance(exc, (ConnectionClosed, OSError, TimeoutError, httpx.TransportError))
+    return isinstance(
+        exc,
+        (ConnectionClosed, OSError, TimeoutError, httpx.TransportError, httpx2.TransportError),
+    )
 
 
 def _mapping_or_empty(value: Any) -> dict[str, Any]:

@@ -43,6 +43,11 @@ def create_acp_agent(
         agent_name=agent.name if agent is not None else None,
         projection_maps=projection_maps,
     )
+    if resolved_config.allow_system_prompt and isinstance(resolved_source, StaticAgentSource):
+        raise ValueError(
+            "Client system prompts require an agent_factory or agent_source that applies "
+            "session.render_system_prompt() when constructing the agent.",
+        )
     adapter = PydanticAcpAgent(resolved_source, config=resolved_config)
     return adapter
 

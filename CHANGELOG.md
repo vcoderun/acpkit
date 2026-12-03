@@ -5,6 +5,48 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-04
+
+### Changed
+
+- Updated the workspace to ACP Python SDK 1.1.0, Pydantic AI and Graph 2.78.0,
+  Harness 0.78.0, LangChain 1.5.2, LangGraph 1.2.25, DeepAgents 0.7.44,
+  LangChain OpenAI 1.8.5, and OpenAI 3.63.0. The current framework baseline
+  replaces the historical Pydantic AI compatibility matrix.
+- Replaced removed ACP helper and environment-variable authentication types with
+  current generated SDK models and authentication contracts.
+
+### Added
+
+- Capability-gated ACP notices, compaction, client system prompts, Markdown plan
+  updates, session deletion, and programmatic tool names. Graph system prompts
+  require an application-owned factory that applies the requested instructions.
+- Expanded Harness capability configuration and projections, including planning,
+  delegated agents, user elicitation, filesystem search, and bounded shell/code mode.
+- DeepAgents tool and media projections, native compaction events, and retained
+  child history during parent replay through public graph checkpoint APIs.
+- Remote forwarding for current SDK session, authentication, provider, and MCP
+  routes, preserving non-host capabilities through remote host sanitization.
+
+### Fixed
+
+- Unsupported ACP version negotiation and cancellation before closing active
+  LangGraph sessions. Session closure releases active resources while deletion
+  removes saved history.
+- Codex retry/client-copy behavior, request-local authentication recovery after
+  SDK exception redaction, native and legacy HTTP client compatibility, and
+  continuation handling under the current Pydantic AI and OpenAI SDKs.
+- Owned Codex HTTP and token-refresh clients now release connections before
+  their event loop closes, including successive `asyncio.run` calls.
+
+### Security
+
+- Regenerated the complete dependency lock and added explicit patched Brotli and
+  brotlicffi constraints. `make check-security` audits the hashed lock export and
+  runs in CI and the production validation gate.
+- Retained Pydantic AI's FastMCP `<4.2.6` lifecycle constraint; 4.2.5 is the
+  current supported exception to otherwise refreshed stable dependencies.
+
 ## [1.13.0] - 2026-11-07
 
 ### Changed

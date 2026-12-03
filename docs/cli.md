@@ -58,6 +58,7 @@ One valid module shape is a Pydantic AI agent:
 
 ```python
 from pydantic_ai import Agent
+
 agent = Agent("openai:gpt-5", name="demo-agent")
 ```
 

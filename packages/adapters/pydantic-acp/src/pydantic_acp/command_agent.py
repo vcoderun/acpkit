@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from acp import connect_to_agent
+from acp import schema as acp_schema
 from acp.client.connection import ClientSideConnection
 from acp.interfaces import Client as AcpClient
 from acp.schema import (
@@ -79,6 +80,92 @@ class AcpCommandAgent:
     def on_connect(self, conn: AcpClient) -> None:
         self._client = conn
 
+    async def delete_session(
+        self, session_id: str, **kwargs: Any
+    ) -> acp_schema.DeleteSessionResponse:
+        return await (await self._ensure_connection()).delete_session(session_id, **kwargs)
+
+    async def archive_session(
+        self, session_id: str, **kwargs: Any
+    ) -> acp_schema.ArchiveSessionResponse:
+        return await (await self._ensure_connection()).archive_session(session_id, **kwargs)
+
+    async def unarchive_session(
+        self, session_id: str, **kwargs: Any
+    ) -> acp_schema.UnarchiveSessionResponse:
+        return await (await self._ensure_connection()).unarchive_session(session_id, **kwargs)
+
+    async def session_status(
+        self, session_id: str, **kwargs: Any
+    ) -> acp_schema.SessionStatusResponse:
+        return await (await self._ensure_connection()).session_status(session_id, **kwargs)
+
+    async def session_options(
+        self,
+        cwd: str,
+        additional_directories: list[str] | None = None,
+        session_id: str | None = None,
+        **kwargs: Any,
+    ) -> acp_schema.SessionOptionsResponse:
+        return await (await self._ensure_connection()).session_options(
+            cwd,
+            additional_directories,
+            session_id,
+            **kwargs,
+        )
+
+    async def set_session_title(
+        self,
+        session_id: str,
+        title: str,
+        **kwargs: Any,
+    ) -> acp_schema.SetSessionTitleResponse:
+        return await (await self._ensure_connection()).set_session_title(
+            session_id, title, **kwargs
+        )
+
+    async def auth_status(self, **kwargs: Any) -> acp_schema.AuthStatusResponse:
+        return await (await self._ensure_connection()).auth_status(**kwargs)
+
+    async def list_providers(self, **kwargs: Any) -> acp_schema.ListProvidersResponse:
+        return await (await self._ensure_connection()).list_providers(**kwargs)
+
+    async def set_provider(
+        self,
+        provider_id: str,
+        api_type: str,
+        base_url: str,
+        headers: dict[str, str] | None = None,
+        **kwargs: Any,
+    ) -> acp_schema.SetProviderResponse:
+        return await (await self._ensure_connection()).set_provider(
+            provider_id,
+            api_type,
+            base_url,
+            headers,
+            **kwargs,
+        )
+
+    async def disable_provider(
+        self, provider_id: str, **kwargs: Any
+    ) -> acp_schema.DisableProviderResponse:
+        return await (await self._ensure_connection()).disable_provider(provider_id, **kwargs)
+
+    async def logout(self, **kwargs: Any) -> acp_schema.LogoutResponse:
+        return await (await self._ensure_connection()).logout(**kwargs)
+
+    async def notify_mcp(
+        self,
+        server_id: str,
+        request_id: str,
+        method: str,
+        params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        await (await self._ensure_connection()).notify_mcp(
+            server_id, request_id, method, params, **kwargs
+        )
+
     async def initialize(
         self,
         protocol_version: int,
@@ -98,12 +185,19 @@ class AcpCommandAgent:
         cwd: str,
         additional_directories: list[str] | None = None,
         mcp_servers: list[McpServer] | None = None,
+        system_prompt: acp_schema.SystemPrompt | None = None,
+        config_options: list[
+            acp_schema.InitialSessionConfigOption1 | acp_schema.InitialSessionConfigOption2
+        ]
+        | None = None,
         **kwargs: Any,
     ) -> NewSessionResponse:
         return await (await self._ensure_connection()).new_session(
             cwd=cwd,
             additional_directories=additional_directories,
             mcp_servers=mcp_servers,
+            system_prompt=system_prompt,
+            config_options=config_options,
             **kwargs,
         )
 
@@ -113,6 +207,11 @@ class AcpCommandAgent:
         session_id: str,
         mcp_servers: list[McpServer] | None = None,
         additional_directories: list[str] | None = None,
+        system_prompt: acp_schema.SystemPrompt | None = None,
+        config_options: list[
+            acp_schema.InitialSessionConfigOption1 | acp_schema.InitialSessionConfigOption2
+        ]
+        | None = None,
         **kwargs: Any,
     ) -> LoadSessionResponse | None:
         return await (await self._ensure_connection()).load_session(
@@ -120,6 +219,8 @@ class AcpCommandAgent:
             session_id=session_id,
             mcp_servers=mcp_servers,
             additional_directories=additional_directories,
+            system_prompt=system_prompt,
+            config_options=config_options,
             **kwargs,
         )
 
@@ -127,10 +228,11 @@ class AcpCommandAgent:
         self,
         cwd: str | None = None,
         cursor: str | None = None,
+        archived: str | None = None,
         **kwargs: Any,
     ) -> ListSessionsResponse:
         return await (await self._ensure_connection()).list_sessions(
-            cursor=cursor, cwd=cwd, **kwargs
+            cursor=cursor, cwd=cwd, archived=archived, **kwargs
         )
 
     async def set_session_mode(
@@ -186,15 +288,24 @@ class AcpCommandAgent:
         self,
         session_id: str,
         cwd: str,
+        cursor_id: str | None = None,
         additional_directories: list[str] | None = None,
         mcp_servers: list[McpServer] | None = None,
+        system_prompt: acp_schema.SystemPrompt | None = None,
+        config_options: list[
+            acp_schema.InitialSessionConfigOption1 | acp_schema.InitialSessionConfigOption2
+        ]
+        | None = None,
         **kwargs: Any,
     ) -> ForkSessionResponse:
         return await (await self._ensure_connection()).fork_session(
             cwd=cwd,
+            cursor_id=cursor_id,
             session_id=session_id,
             additional_directories=additional_directories,
             mcp_servers=mcp_servers,
+            system_prompt=system_prompt,
+            config_options=config_options,
             **kwargs,
         )
 
@@ -204,6 +315,11 @@ class AcpCommandAgent:
         cwd: str,
         additional_directories: list[str] | None = None,
         mcp_servers: list[McpServer] | None = None,
+        system_prompt: acp_schema.SystemPrompt | None = None,
+        config_options: list[
+            acp_schema.InitialSessionConfigOption1 | acp_schema.InitialSessionConfigOption2
+        ]
+        | None = None,
         **kwargs: Any,
     ) -> ResumeSessionResponse:
         return await (await self._ensure_connection()).resume_session(
@@ -211,6 +327,8 @@ class AcpCommandAgent:
             session_id=session_id,
             additional_directories=additional_directories,
             mcp_servers=mcp_servers,
+            system_prompt=system_prompt,
+            config_options=config_options,
             **kwargs,
         )
 

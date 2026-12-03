@@ -1,11 +1,12 @@
 from __future__ import annotations as _annotations
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import fields, replace
 from typing import Any, cast
 
+from openai import Omit, omit
 from pydantic_ai.messages import InstructionPart, ModelMessage, ModelRequest, ModelResponse
 from pydantic_ai.models import ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
@@ -41,6 +42,7 @@ class CodexResponsesModel(OpenAIResponsesModel):
         fallback: CodexResponsesFallback = "error",
     ) -> None:
         validate_responses_connection(connection, fallback)
+        _validate_transport_settings(settings)
         self._default_instructions = default_instructions
         self.responses_connection: CodexResponsesConnection = connection
         self.responses_fallback: CodexResponsesFallback = fallback
@@ -56,7 +58,7 @@ class CodexResponsesModel(OpenAIResponsesModel):
         self,
         *,
         isolate: bool = False,
-    ) -> AsyncIterator[CodexResponsesSessionInfo]:
+    ) -> AsyncGenerator[CodexResponsesSessionInfo]:
         client = self.client
         if not isinstance(client, CodexAsyncOpenAI):
             raise TypeError("CodexResponsesModel requires a CodexAsyncOpenAI client.")
@@ -72,7 +74,7 @@ class CodexResponsesModel(OpenAIResponsesModel):
         return self.client
 
     @asynccontextmanager
-    async def responses_turn(self) -> AsyncIterator[None]:
+    async def responses_turn(self) -> AsyncGenerator[None]:
         """Keep routing state for one native agent run, including tool continuations."""
         client = self.client
         if not isinstance(client, CodexAsyncOpenAI):
@@ -166,6 +168,47 @@ class CodexResponsesModel(OpenAIResponsesModel):
             state.request_contract = request_contract
         return response
 
+    @override
+    def _resolve_previous_response_id(
+        self,
+        setting: str | None,
+        messages: list[ModelMessage],
+        *,
+        store: bool | Omit | None = omit,
+        allow_no_new_messages: bool = False,
+        websocket_mode: bool = False,
+        chained_instructions: Sequence[str] = (),
+    ) -> tuple[str | None, list[ModelMessage]]:
+        client = self.client
+        state = client.current_responses_session() if isinstance(client, CodexAsyncOpenAI) else None
+        if (
+            setting == "auto"
+            and state is not None
+            and state.info.effective_connection == "websocket"
+            and state.continuation_reason == "append_only"
+            and state.last_response_id is not None
+        ):
+            # The helper validates history and owns the socket cache. Upstream's native
+            # lane/digest checks cannot recognize responses from this connection.
+            for index in range(len(messages) - 1, -1, -1):
+                message = messages[index]
+                if isinstance(message, ModelResponse):
+                    if self._is_compaction_boundary(message):
+                        return None, messages
+                    if message.provider_response_id == state.last_response_id:
+                        trimmed = messages[index + 1 :]
+                        if trimmed or allow_no_new_messages:
+                            return state.last_response_id, trimmed
+                        break
+        return super()._resolve_previous_response_id(
+            setting,
+            messages,
+            store=store,
+            allow_no_new_messages=allow_no_new_messages,
+            websocket_mode=websocket_mode,
+            chained_instructions=chained_instructions,
+        )
+
     def _with_default_instructions(
         self,
         messages: Sequence[ModelMessage],
@@ -218,7 +261,9 @@ class CodexResponsesModel(OpenAIResponsesModel):
         model_settings: ModelSettings | None,
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
-    ) -> AsyncIterator[StreamedResponse]:
+    ) -> AsyncGenerator[StreamedResponse]:
+        _validate_transport_settings(self.settings)
+        _validate_transport_settings(model_settings)
         prepared_messages, prepared_parameters = self._with_default_instructions(
             messages, model_request_parameters
         )
@@ -259,6 +304,14 @@ class CodexResponsesModel(OpenAIResponsesModel):
                     if output_snapshot is not None
                     else None
                 )
+
+
+def _validate_transport_settings(settings: ModelSettings | None) -> None:
+    if settings is not None and settings.get("openai_transport") == "websocket":
+        raise ValueError(
+            "Use `connection='websocket'` for Codex Responses sessions instead of "
+            "`openai_transport='websocket'`; the helper owns connection and auth recovery."
+        )
 
 
 def _history_snapshot(

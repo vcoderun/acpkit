@@ -11,24 +11,35 @@ from acp.exceptions import RequestError
 from acp.interfaces import Client as AcpClient
 from acp.schema import (
     AcpMcpServer,
+    AgentAuthCapabilities,
     AgentCapabilities,
     AuthenticateResponse,
     ClientCapabilities,
     CloseSessionResponse,
+    DeleteSessionResponse,
     ForkSessionResponse,
     HttpMcpServer,
     Implementation,
     InitializeResponse,
+    InitialSessionConfigOption1,
+    InitialSessionConfigOption2,
+    LogoutCapabilities,
+    LogoutResponse,
     McpServerStdio,
     PlanEntry,
     PromptCapabilities,
     SessionAdditionalDirectoriesCapabilities,
     SessionCapabilities,
     SessionCloseCapabilities,
+    SessionDeleteCapabilities,
     SessionForkCapabilities,
     SessionListCapabilities,
     SessionResumeCapabilities,
+    SessionSystemPromptCapabilities,
+    SessionSystemPromptModeCapabilities,
+    SessionSystemPromptOverrideCapabilities,
     SseMcpServer,
+    SystemPrompt,
 )
 from pydantic_ai import Agent as PydanticAgent
 
@@ -39,6 +50,7 @@ from ..config import AdapterConfig
 from ..extensions import (
     AuthenticationMethod,
     ExtensionContext,
+    LogoutProvider,
     _filter_auth_methods_for_client,
     _validate_auth_methods,
 )
@@ -49,18 +61,20 @@ from ._adapter_mixins import (
     _SessionRuntimeDelegationMixin,
 )
 from ._adapter_prompt import _AdapterPromptHandler
+from ._optional_methods import _OptionalAgentMethods
 from ._prompt_runtime import NativePlanGeneration, TaskPlan, _PromptRuntime
 from ._session_runtime import _SessionRuntime
 from .bridge_manager import BridgeManager
 from .hook_introspection import list_agent_hooks
 
-AgentDepsT = TypeVar("AgentDepsT", contravariant=True)
-OutputDataT = TypeVar("OutputDataT", covariant=True)
+AgentDepsT = TypeVar("AgentDepsT")
+OutputDataT = TypeVar("OutputDataT")
 
 __all__ = ("NativePlanGeneration", "PydanticAcpAgent", "TaskPlan")
 
 
 class PydanticAcpAgent(
+    _OptionalAgentMethods,
     _PromptRuntimeDelegationMixin[AgentDepsT, OutputDataT],
     _SessionRuntimeDelegationMixin[AgentDepsT, OutputDataT],
     Generic[AgentDepsT, OutputDataT],
@@ -109,6 +123,7 @@ class PydanticAcpAgent(
             tuple[asyncio.AbstractEventLoop, asyncio.Lock],
         ] = {}
         self._closing_sessions: set[str] = set()
+        self._closed_sessions: set[str] = set()
 
     def on_connect(self, conn: AcpClient) -> None:
         self._client = conn
@@ -151,7 +166,7 @@ class PydanticAcpAgent(
         """Negotiate ACP protocol version and advertise adapter capabilities."""
         del kwargs
         self._client_capabilities = client_capabilities
-        negotiated_version = min(protocol_version, PROTOCOL_VERSION)
+        negotiated_version = PROTOCOL_VERSION
         self._client_info = client_info
         self._negotiated_protocol_version = negotiated_version
         self._advertised_auth_method_ids = frozenset()
@@ -169,6 +184,11 @@ class PydanticAcpAgent(
             protocol_version=negotiated_version,
             agent_capabilities=AgentCapabilities(
                 load_session=True,
+                auth=AgentAuthCapabilities(
+                    logout=LogoutCapabilities()
+                    if isinstance(self._config.authentication_provider, LogoutProvider)
+                    else None,
+                ),
                 mcp_capabilities=self._bridge_manager.get_mcp_capabilities(),
                 prompt_capabilities=PromptCapabilities(
                     audio=self._config.prompt_capabilities.audio,
@@ -178,9 +198,17 @@ class PydanticAcpAgent(
                 session_capabilities=SessionCapabilities(
                     additional_directories=SessionAdditionalDirectoriesCapabilities(),
                     close=SessionCloseCapabilities(),
+                    delete=SessionDeleteCapabilities(),
                     fork=SessionForkCapabilities(),
                     list=SessionListCapabilities(),
                     resume=SessionResumeCapabilities(),
+                    system_prompt=SessionSystemPromptCapabilities(
+                        mode=SessionSystemPromptModeCapabilities(
+                            override=SessionSystemPromptOverrideCapabilities(),
+                        ),
+                    )
+                    if self._config.allow_system_prompt
+                    else None,
                 ),
             ),
             auth_methods=auth_methods,
@@ -210,17 +238,26 @@ class PydanticAcpAgent(
         self,
         session_id: str,
         cwd: str,
+        cursor_id: str | None = None,
         additional_directories: list[str] | None = None,
         mcp_servers: list[HttpMcpServer | McpServerStdio | SseMcpServer | AcpMcpServer]
+        | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
         | None = None,
         **kwargs: Any,
     ) -> ForkSessionResponse:
         del kwargs
+        if cursor_id is not None:
+            raise RequestError.invalid_params({"reason": "cursor_fork_not_supported"})
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
         response = await self._session_runtime.fork_session(
             session_id,
             cwd,
             additional_directories,
             mcp_servers,
+            system_prompt,
         )
         return ForkSessionResponse(
             session_id=response.session_id,
@@ -234,6 +271,23 @@ class PydanticAcpAgent(
         if not await self._session_runtime.close_session(session_id):
             return None
         return CloseSessionResponse()
+
+    async def delete_session(self, session_id: str, **kwargs: Any) -> DeleteSessionResponse:
+        """Remove session history, releasing active source resources first."""
+        del kwargs
+        await self._session_runtime.close_session(session_id)
+        self._config.session_store.delete(session_id)
+        self._closed_sessions.discard(session_id)
+        return DeleteSessionResponse()
+
+    async def logout(self, **kwargs: Any) -> LogoutResponse:
+        """End authentication through a provider that explicitly supports logout."""
+        del kwargs
+        provider = self._config.authentication_provider
+        if not isinstance(provider, LogoutProvider):
+            raise RequestError.method_not_found("logout")
+        result = await resolve_value(provider.logout())
+        return result if result is not None else LogoutResponse()
 
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
         """Cancel the active prompt task for a session, if one is running."""

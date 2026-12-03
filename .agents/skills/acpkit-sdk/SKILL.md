@@ -39,7 +39,7 @@ If you only need the shortest high-signal path:
 | `acpkit launch ...` or `launch --command ...` | Yes | [runtime module](https://github.com/vcoderun/acpkit/blob/main/src/acpkit/runtime.py), [CLI module](https://github.com/vcoderun/acpkit/blob/main/src/acpkit/cli.py) |
 | `pydantic_ai.Agent` runtime behavior | No, pair with `pydantic-acp` | [Pydantic adapter package](https://github.com/vcoderun/acpkit/tree/main/packages/adapters/pydantic-acp) |
 | LangGraph / DeepAgents runtime behavior | No, pair with `langchain-acp` | [LangChain adapter package](https://github.com/vcoderun/acpkit/tree/main/packages/adapters/langchain-acp) |
-| ACP 0.12 native web hosting | Install `acpkit[web]`; use the adapter with `acp.http.asgi` | [Web transport guide](https://vcoderun.github.io/acpkit/web-transports/) |
+| ACP SDK 1.1 native web hosting | Install `acpkit[web]`; use the adapter with `acp.http.asgi` | [Web transport guide](https://vcoderun.github.io/acpkit/web-transports/) |
 | WebSocket proxying or remote mirroring | No, pair with `acpremote` | [Remote transport package](https://github.com/vcoderun/acpkit/tree/main/packages/transports/acpremote) |
 
 ## Package Boundary

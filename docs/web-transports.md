@@ -1,6 +1,6 @@
-# ACP 0.12 Web Transports
+# ACP Web Transports
 
-ACP Kit adapters target `agent-client-protocol==0.12.1`. The SDK adds experimental
+ACP Kit adapters target `agent-client-protocol==1.1.0`. The SDK provides
 Streamable HTTP and WebSocket transports without changing the adapter contract:
 `create_acp_agent(...)` still returns an ACP `Agent`, and the SDK owns the network
 connection.
@@ -75,7 +75,7 @@ ws_connection = connect_to_agent(client, ws_transport)
 
 Call `initialize(...)` before session methods and close the ACP connection when the
 client is finished. The SDK transport owns framing, connection IDs, SSE streams,
-cookies, and the ordered delivery fix shipped in `0.12.1`.
+cookies, and ordered delivery.
 
 ## Relationship To `acpremote`
 
@@ -83,7 +83,7 @@ The official ACP web transport and `acpremote` solve different deployment proble
 
 | Surface | Use it for |
 |---|---|
-| ACP 0.12 web transport | A native ASGI ACP endpoint and standard SDK clients |
+| ACP SDK web transport | A native ASGI ACP endpoint and standard SDK clients |
 | `acpremote` | stdio command mirroring, bearer auth, metadata discovery, transport limits, and host-ownership policy |
 
 Do not point an official SDK client at an `acpremote` metadata endpoint. Use the ACP
@@ -92,7 +92,7 @@ the extra proxy semantics are required.
 
 ## Schema Compatibility
 
-ACP 0.12 uses schema v1.19. ACP Kit accounts for the renamed Python fields while
+ACP SDK 1.1 uses schema v1.35.0. ACP Kit accounts for the Python fields while
 preserving their wire aliases:
 
 - plan updates use `plan_id` and serialize as `planId`

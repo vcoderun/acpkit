@@ -15,7 +15,7 @@ from ._responses_websocket import (
 )
 from .auth import CodexAuthConfig
 from .client import create_codex_async_openai, create_codex_openai
-from .model import CodexResponsesModel
+from .model import CodexResponsesModel, _validate_transport_settings
 
 if TYPE_CHECKING:
     from .langchain import CodexChatOpenAI
@@ -43,6 +43,7 @@ def create_codex_responses_model(
         )
     if transport == "responses_lite" and connection == "websocket":
         raise ValueError("`responses_lite` does not support the WebSocket connection.")
+    _validate_transport_settings(settings)
     client = create_codex_async_openai(
         config=config,
         http_client=http_client,

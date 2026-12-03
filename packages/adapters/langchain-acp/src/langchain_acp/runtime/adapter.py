@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
+from acp import PROTOCOL_VERSION
 from acp.exceptions import RequestError
 from acp.interfaces import Agent as AcpAgent
 from acp.interfaces import Client as AcpClient
@@ -18,15 +19,19 @@ from acp.schema import (
     AgentPlanContentUpdate,
     AgentPlanRemovedUpdate,
     AgentPlanUpdate,
+    AgentThoughtChunk,
     AvailableCommandsUpdate,
     ClientCapabilities,
     CloseSessionResponse,
     ConfigOptionUpdate,
     CurrentModeUpdate,
+    DeleteSessionResponse,
     ForkSessionResponse,
     HttpMcpServer,
     Implementation,
     InitializeResponse,
+    InitialSessionConfigOption1,
+    InitialSessionConfigOption2,
     ListSessionsResponse,
     LoadSessionResponse,
     McpCapabilities,
@@ -34,6 +39,7 @@ from acp.schema import (
     NewSessionResponse,
     PlanEntry,
     PlanUpdateItems,
+    PlanUpdateMarkdown,
     PromptCapabilities,
     PromptResponse,
     ResumeSessionResponse,
@@ -43,16 +49,25 @@ from acp.schema import (
     SessionConfigOptionBoolean,
     SessionConfigOptionSelect,
     SessionConfigSelectOption,
+    SessionDeleteCapabilities,
     SessionForkCapabilities,
     SessionInfo,
     SessionInfoUpdate,
     SessionListCapabilities,
     SessionModeState,
     SessionResumeCapabilities,
+    SessionSystemPromptCapabilities,
+    SessionSystemPromptModeCapabilities,
+    SessionSystemPromptOverrideCapabilities,
+    SessionUpdateCompactionSummaryChunk,
+    SessionUpdateCompactionUpdate,
+    SessionUpdateNotice,
     SetSessionConfigOptionResponse,
     SetSessionModeResponse,
     SseMcpServer,
+    SystemPrompt,
     TextContentBlock,
+    ToolCallContentSession,
     ToolCallProgress,
     ToolCallStart,
     UserMessageChunk,
@@ -67,7 +82,7 @@ from ..bridge_manager import BridgeManager
 from ..builders import GraphBridgeBuilder
 from ..config import AdapterConfig
 from ..event_projection import EventProjectionMap, compose_event_projection_maps
-from ..graph_source import GraphSource
+from ..graph_source import GraphSource, StaticGraphSource
 from ..plan import TaskPlan, _bind_native_plan_context
 from ..projection import (
     ProjectionMap,
@@ -77,12 +92,21 @@ from ..projection import (
     compose_projection_maps,
 )
 from ..providers import ConfigOption, ModelSelectionState, ModeState
-from ..session.state import AcpSessionContext, JsonValue, StoredSessionUpdate, utc_now
+from ..session.state import (
+    AcpSessionContext,
+    JsonValue,
+    SessionTranscriptUpdate,
+    StoredSessionUpdate,
+    utc_now,
+)
 from ..session.store import SessionStore
 from ..slash import SlashCommandRequest, SlashCommandResult
 from ..types import AgentPromptBlock
 from ._native_plan_runtime import _NativePlanRuntime
+from ._optional_methods import _OptionalAgentMethods
 from ._prompt_conversion import message_text, prompt_to_langchain_content
+from ._protocol_features import _GraphProtocolFeatures
+from ._session_lifecycle import _SessionLifecycle, validate_system_prompt
 from .slash_commands import (
     MCP_SERVERS_COMMAND_NAME,
     MODEL_COMMAND_NAME,
@@ -100,8 +124,10 @@ from .slash_commands import (
 __all__ = ("LangChainAcpAgent",)
 
 
-class LangChainAcpAgent(AcpAgent):
+class LangChainAcpAgent(_OptionalAgentMethods, AcpAgent):
     def __init__(self, graph_source: GraphSource, *, config: AdapterConfig) -> None:
+        if config.allow_system_prompt and isinstance(graph_source, StaticGraphSource):
+            raise ValueError("allow_system_prompt requires a session-aware graph factory or source")
         self._graph_source = graph_source
         self._config = config
         self._store: SessionStore = config.session_store
@@ -118,6 +144,20 @@ class LangChainAcpAgent(AcpAgent):
         self._client_capabilities: ClientCapabilities | None = None
         self._cancelled_sessions: set[str] = set()
         self._active_prompt_tasks: dict[str, asyncio.Task[Any]] = {}
+        self._prompt_locks: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
+        self._closing_sessions: set[str] = set()
+        self._session_lifecycle = _SessionLifecycle(self)
+        self._protocol_features = _GraphProtocolFeatures(self)
+        self._checkpointer = MemorySaver()
+
+    def _prompt_lock(self, session_id: str) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        entry = self._prompt_locks.get(session_id)
+        if entry is None or entry[0] is not loop:
+            lock = asyncio.Lock()
+            self._prompt_locks[session_id] = (loop, lock)
+            return lock
+        return entry[1]
 
     async def initialize(
         self,
@@ -126,10 +166,10 @@ class LangChainAcpAgent(AcpAgent):
         client_info: Implementation | None = None,
         **kwargs: Any,
     ) -> InitializeResponse:
-        del client_info, kwargs
+        del client_info, kwargs, protocol_version
         self._client_capabilities = client_capabilities
         return InitializeResponse(
-            protocol_version=protocol_version,
+            protocol_version=PROTOCOL_VERSION,
             agent_info=Implementation(
                 name=self._config.agent_name,
                 title=self._config.agent_title,
@@ -146,9 +186,19 @@ class LangChainAcpAgent(AcpAgent):
                 session_capabilities=SessionCapabilities(
                     additional_directories=SessionAdditionalDirectoriesCapabilities(),
                     close=SessionCloseCapabilities(),
+                    delete=SessionDeleteCapabilities(),
                     fork=SessionForkCapabilities(),
                     list=SessionListCapabilities(),
                     resume=SessionResumeCapabilities(),
+                    system_prompt=(
+                        SessionSystemPromptCapabilities(
+                            mode=SessionSystemPromptModeCapabilities(
+                                override=SessionSystemPromptOverrideCapabilities(),
+                            ),
+                        )
+                        if self._config.allow_system_prompt
+                        else None
+                    ),
                 ),
             ),
             auth_methods=[],
@@ -160,9 +210,15 @@ class LangChainAcpAgent(AcpAgent):
         additional_directories: list[str] | None = None,
         mcp_servers: Sequence[HttpMcpServer | SseMcpServer | AcpMcpServer | McpServerStdio]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
+        | None = None,
         **kwargs: Any,
     ) -> NewSessionResponse:
         del kwargs
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
+        validate_system_prompt(system_prompt, allowed=self._config.allow_system_prompt)
         session_id = str(uuid4())
         created_at = utc_now()
         session = self._bind_session_client(
@@ -176,6 +232,9 @@ class LangChainAcpAgent(AcpAgent):
                 ),
                 session_model_id=self._default_model_id(),
                 session_mode_id=self._default_mode_id(),
+                system_prompt=system_prompt.model_copy(deep=True)
+                if system_prompt is not None
+                else None,
                 mcp_servers=self._serialize_mcp_servers(mcp_servers),
             ),
         )
@@ -197,19 +256,30 @@ class LangChainAcpAgent(AcpAgent):
         mcp_servers: Sequence[HttpMcpServer | SseMcpServer | AcpMcpServer | McpServerStdio]
         | None = None,
         additional_directories: list[str] | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
+        | None = None,
         **kwargs: Any,
     ) -> LoadSessionResponse | None:
         del kwargs
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
+        validate_system_prompt(system_prompt, allowed=self._config.allow_system_prompt)
         session = self._store.get(session_id)
         if session is None:
             return None
         session = self._bind_session_client(session)
+        if self._protocol_features.is_child(session):
+            raise RequestError.invalid_params({"reason": "child_session_operation_not_supported"})
+        if system_prompt is not None:
+            session.system_prompt = system_prompt.model_copy(deep=True)
         session.cwd = Path(cwd)
         session.additional_directories = self._normalize_additional_directories(
             additional_directories,
         )
         self._update_session_mcp_servers(session, mcp_servers)
         self._sync_bridge_metadata(session)
+        await self._protocol_features.replay_children(session)
         await self._replay_transcript(session)
         await self._drain_bridge_updates(client=self._client, session=session)
         await self._emit_available_commands(session=session)
@@ -224,10 +294,17 @@ class LangChainAcpAgent(AcpAgent):
         self,
         cwd: str | None = None,
         cursor: str | None = None,
+        archived: str | None = None,
         **kwargs: Any,
     ) -> ListSessionsResponse:
         del cursor, kwargs
-        sessions = self._store.list_sessions()
+        if archived not in {None, "exclude"}:
+            raise RequestError.invalid_params({"reason": "archive_filter_not_supported"})
+        sessions = [
+            session
+            for session in self._store.list_sessions()
+            if not self._protocol_features.is_child(session)
+        ]
         if cwd is not None:
             sessions = [session for session in sessions if session.cwd == Path(cwd)]
         return ListSessionsResponse(
@@ -315,6 +392,17 @@ class LangChainAcpAgent(AcpAgent):
         return await self.set_config_option("model", session_id, model_id)
 
     async def prompt(
+        self,
+        session_id: str,
+        prompt: list[AgentPromptBlock],
+        **kwargs: Any,
+    ) -> PromptResponse:
+        async with self._prompt_lock(session_id):
+            if session_id in self._closing_sessions:
+                raise RequestError.invalid_params({"sessionId": session_id})
+            return await self._prompt_locked(session_id, prompt, **kwargs)
+
+    async def _prompt_locked(
         self,
         session_id: str,
         prompt: list[AgentPromptBlock],
@@ -439,17 +527,33 @@ class LangChainAcpAgent(AcpAgent):
         self,
         session_id: str,
         cwd: str,
+        cursor_id: str | None = None,
         additional_directories: list[str] | None = None,
         mcp_servers: Sequence[HttpMcpServer | SseMcpServer | AcpMcpServer | McpServerStdio]
+        | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
         | None = None,
         **kwargs: Any,
     ) -> ForkSessionResponse:
         del kwargs
+        if cursor_id is not None or config_options:
+            raise RequestError.invalid_params({"reason": "fork_options_not_supported"})
+        validate_system_prompt(system_prompt, allowed=self._config.allow_system_prompt)
+        original = self._require_session(session_id)
         new_session_id = str(uuid4())
         forked = self._store.fork(session_id, new_session_id=new_session_id, cwd=Path(cwd))
         if forked is None:
             raise RequestError.resource_not_found(f"session:{session_id}")
         forked = self._bind_session_client(forked)
+        if system_prompt is not None:
+            forked.system_prompt = system_prompt.model_copy(deep=True)
+        try:
+            await self._session_lifecycle.fork_checkpoint(original, forked)
+        except BaseException:
+            self._store.delete(new_session_id)
+            await self._checkpointer.adelete_thread(new_session_id)
+            raise
         forked.additional_directories = self._normalize_additional_directories(
             additional_directories,
         )
@@ -470,16 +574,25 @@ class LangChainAcpAgent(AcpAgent):
         additional_directories: list[str] | None = None,
         mcp_servers: Sequence[HttpMcpServer | SseMcpServer | AcpMcpServer | McpServerStdio]
         | None = None,
+        system_prompt: SystemPrompt | None = None,
+        config_options: list[InitialSessionConfigOption1 | InitialSessionConfigOption2]
+        | None = None,
         **kwargs: Any,
     ) -> ResumeSessionResponse:
         del kwargs
+        if config_options:
+            raise RequestError.invalid_params({"reason": "initial_config_options_not_supported"})
+        validate_system_prompt(system_prompt, allowed=self._config.allow_system_prompt)
         session = self._require_session(session_id)
+        if system_prompt is not None:
+            session.system_prompt = system_prompt.model_copy(deep=True)
         session.cwd = Path(cwd)
         session.additional_directories = self._normalize_additional_directories(
             additional_directories,
         )
         self._update_session_mcp_servers(session, mcp_servers)
         self._sync_bridge_metadata(session)
+        await self._protocol_features.replay_children(session)
         await self._replay_transcript(session)
         await self._drain_bridge_updates(client=self._client, session=session)
         await self._emit_available_commands(session=session)
@@ -492,11 +605,19 @@ class LangChainAcpAgent(AcpAgent):
 
     async def close_session(self, session_id: str, **kwargs: Any) -> CloseSessionResponse | None:
         del kwargs
-        self._store.delete(session_id)
+        await self._session_lifecycle.close(session_id)
         return CloseSessionResponse()
+
+    async def delete_session(self, session_id: str, **kwargs: Any) -> DeleteSessionResponse:
+        del kwargs
+        await self._session_lifecycle.close(session_id, delete_history=True)
+        return DeleteSessionResponse()
 
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
         del kwargs
+        session = self._store.get(session_id)
+        if session is not None and self._protocol_features.is_child(session):
+            raise RequestError.invalid_request({"reason": "subagent_session_is_read_only"})
         self._cancelled_sessions.add(session_id)
         active_task = self._active_prompt_tasks.get(session_id)
         if active_task is not None:
@@ -747,6 +868,15 @@ class LangChainAcpAgent(AcpAgent):
                 active_tool_calls=active_tool_calls,
                 tool_call_accumulator=tool_call_accumulator,
             )
+            for block in message_chunk.content_blocks:
+                if block.get("type") == "reasoning":
+                    reasoning = block.get("reasoning")
+                    if isinstance(reasoning, str) and reasoning:
+                        await self._emit_update(
+                            client=client,
+                            session=session,
+                            update=AgentThoughtChunk(content=TextContentBlock(text=reasoning)),
+                        )
             text = message_text(message_chunk.content)
             if text:
                 await self._emit_agent_text(client=client, session=session, text=text)
@@ -875,6 +1005,14 @@ class LangChainAcpAgent(AcpAgent):
                 "completed" if getattr(message_chunk, "status", "success") != "error" else "failed"
             ),
         )
+        child_content = await self._protocol_features.project_subagent(
+            session,
+            message_chunk,
+            tool_name=tool_name,
+            raw_input=raw_input,
+        )
+        if child_content is not None:
+            update.content = [*(update.content or []), child_content]
         await self._emit_update(client=client, session=session, update=update)
         active_tool_calls.pop(tool_call_id, None)
 
@@ -887,6 +1025,7 @@ class LangChainAcpAgent(AcpAgent):
     ) -> list[dict[str, Any]] | None:
         if not isinstance(payload, dict):
             return None
+        await self._protocol_features.project_compaction(session, payload)
         if "__interrupt__" in payload:
             interrupts = payload.get("__interrupt__")
             if not isinstance(interrupts, tuple | list):
@@ -999,7 +1138,7 @@ class LangChainAcpAgent(AcpAgent):
                 entry.model_dump(mode="json", exclude_none=True) for entry in entries
             ]
         use_content_updates = (
-            self._config.plan_update_mode == "content" and session.supports_plan_content_updates()
+            self._config.plan_update_mode != "full" and session.supports_plan_content_updates()
         )
         if not use_content_updates:
             if entries is None:
@@ -1016,7 +1155,16 @@ class LangChainAcpAgent(AcpAgent):
             plan_id = self._config.plan_id
             update = AgentPlanContentUpdate(
                 session_update="plan_update",
-                plan=PlanUpdateItems(plan_id=plan_id, type="items", entries=entries),
+                plan=(
+                    PlanUpdateMarkdown(
+                        plan_id=plan_id,
+                        content=session.plan_markdown,
+                        path=self._config.plan_markdown_path,
+                    )
+                    if self._config.plan_update_mode in {"markdown", "auto"}
+                    and session.plan_markdown is not None
+                    else PlanUpdateItems(plan_id=plan_id, entries=entries)
+                ),
             )
             session.active_plan_id = plan_id
         await self._emit_update(client=client, session=session, update=update)
@@ -1048,12 +1196,33 @@ class LangChainAcpAgent(AcpAgent):
         session: AcpSessionContext,
         update: Any,
     ) -> None:
+        capabilities = session.client_capabilities
+        if isinstance(update, SessionUpdateNotice):
+            if (
+                capabilities is None
+                or capabilities.session is None
+                or capabilities.session.notices is None
+            ):
+                return
+            await client.session_update(session_id=session.session_id, update=update)
+            return
+        if isinstance(
+            update, SessionUpdateCompactionUpdate | SessionUpdateCompactionSummaryChunk
+        ) and (
+            capabilities is None
+            or capabilities.session is None
+            or capabilities.session.compaction is None
+        ):
+            return
         await client.session_update(session_id=session.session_id, update=update)
         if isinstance(
             update,
             AgentMessageChunk
+            | AgentThoughtChunk
             | AgentPlanUpdate
             | SessionInfoUpdate
+            | SessionUpdateCompactionUpdate
+            | SessionUpdateCompactionSummaryChunk
             | ToolCallProgress
             | ToolCallStart
             | UserMessageChunk,
@@ -1065,10 +1234,33 @@ class LangChainAcpAgent(AcpAgent):
     async def _replay_transcript(self, session: AcpSessionContext) -> None:
         if not self._config.replay_history_on_load or self._client is None:
             return
+        capabilities = session.client_capabilities
+        supports_subagents = capabilities is not None and capabilities.subagents is not None
         for stored_update in session.transcript:
+            if stored_update.kind in {"compaction_update", "compaction_summary_chunk"} and (
+                capabilities is None
+                or capabilities.session is None
+                or capabilities.session.compaction is None
+            ):
+                continue
+            update = stored_update.to_update()
+            if (
+                isinstance(update, ToolCallStart | ToolCallProgress)
+                and not supports_subagents
+                and update.content is not None
+            ):
+                update = update.model_copy(
+                    update={
+                        "content": [
+                            content
+                            for content in update.content
+                            if not isinstance(content, ToolCallContentSession)
+                        ]
+                    }
+                )
             await self._client.session_update(
                 session_id=session.session_id,
-                update=stored_update.to_update(),
+                update=update,
             )
 
     def _parse_json_object(self, value: str) -> dict[str, Any]:
@@ -1184,11 +1376,18 @@ class LangChainAcpAgent(AcpAgent):
         session = self._store.get(session_id)
         if session is None:
             raise RequestError.resource_not_found(f"session:{session_id}")
+        if self._protocol_features.is_child(session):
+            raise RequestError.invalid_params({"reason": "child_session_operation_not_supported"})
         return self._bind_session_client(session)
 
     def _bind_session_client(self, session: AcpSessionContext) -> AcpSessionContext:
         session.client = self._client
         session.client_capabilities = self._client_capabilities
+
+        async def emit(update: SessionTranscriptUpdate) -> None:
+            await self._emit_update(client=self._require_client(), session=session, update=update)
+
+        session._update_emitter = emit
         return session
 
     def _require_client(self) -> AcpClient:
@@ -1246,7 +1445,7 @@ class LangChainAcpAgent(AcpAgent):
         builder = getattr(graph, "builder", None)
         if builder is None or not hasattr(builder, "compile"):
             return graph
-        return builder.compile(checkpointer=MemorySaver(), name=getattr(graph, "name", None))
+        return builder.compile(checkpointer=self._checkpointer, name=getattr(graph, "name", None))
 
     async def _resolved_model_selection_state(
         self,

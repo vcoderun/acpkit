@@ -8,17 +8,19 @@ This is the supported path when you want a Pydantic agent to use:
 - workspace-scoped filesystem tools
 - bounded shell execution
 - optional CodeMode execution tools
+- native planning and retained plan state
+- structured questions through ACP elicitation
+- real delegated-agent task lifecycle updates
 
 ACP Kit validates its maintained harness bridge surface against
-`pydantic-ai-harness[code-mode]==0.66.0`. The bridges intentionally use the
-public `LocalWorkspace`, `FileSystem`, `Shell`, and `CodeMode` imports; newer Harness capabilities
-such as Memory and Guardrails remain available to the underlying agent without
+`pydantic-ai-harness[code-mode]==0.78.0`. The bridges use public capability imports;
+capabilities such as Memory and Guardrails remain available to the underlying agent without
 being reimplemented as ACP Kit-specific tool bridges.
 
-Harness 0.66.0 itself requires `pydantic-ai-slim==2.66.0`. The core
-`pydantic-acp` adapter remains compatible with Pydantic AI 2.9.0 through 2.66.0;
-install the `harness` extra only when the resolved Pydantic AI version is in the
-Harness-supported part of that range.
+Harness 0.78.0 requires `pydantic-ai-slim==2.78.0`. It supplies capabilities for an
+ordinary Pydantic Agent, not a separate Harness runtime object. Do not install
+Harness's `acp` extra with ACP Kit: that extra requires an older ACP SDK, whereas
+this adapter targets SDK 1.1.0.
 
 The adapter surface is split in two parts:
 
@@ -31,9 +33,13 @@ Public harness seams:
 - `HarnessFileSystemBridge`
 - `HarnessShellBridge`
 - `HarnessCodeModeBridge`
+- `HarnessPlanningBridge`
+- `HarnessAskUserBridge`
+- `HarnessSubAgentsBridge`
 - `HarnessFileSystemProjectionMap`
 - `HarnessShellProjectionMap`
 - `HarnessCodeModeProjectionMap`
+- `HarnessDelegationProjectionMap`
 
 Source references:
 
@@ -117,10 +123,10 @@ run_acp(
 Use `agent_factory=` instead of a single shared `Agent(...)` when the harness workspace,
 instructions, or enabled capability set should vary by ACP session.
 
-Harness 0.52 workspace ownership is explicit. `HarnessLocalWorkspaceBridge` supplies the
+Workspace ownership is explicit. `HarnessLocalWorkspaceBridge` supplies the
 `RunContext.workspace` required by filesystem and shell capabilities. `HarnessFileSystemBridge.root_dir`
-is a containment boundary; it does not set the process working directory. The old shell `cwd`
-argument is retained as metadata compatibility only and is not passed to Harness.
+is a containment boundary; it does not change the process working directory. The shell
+`cwd` option is passed to the current Harness capability.
 
 Capability metadata is available directly on every maintained bridge:
 
@@ -131,9 +137,14 @@ Capability metadata is available directly on every maintained bridge:
 
 `HarnessFileSystemBridge.read_only_patterns` maps to Harness's current API. The legacy
 `protected_patterns` name remains accepted as an alias, but callers must not set both. The bridge
-also exposes Harness 0.52's `max_read_chars`, `max_list_results`, `content_hashes`, selected
-`tools`, and `max_retries` controls. `HarnessShellBridge` exposes selected `tools` and
-`max_file_bytes`.
+also exposes `max_read_chars`, `max_image_side`, list/search/find limits, `content_hashes`,
+selected `tools`, and `max_retries`. Select `tools=("list_files", "grep")` for the
+ripgrep-backed search surface. Legacy tool defaults are preserved.
+
+`HarnessShellBridge` exposes selected `tools`, including the unified `"shell"` tool,
+`max_file_bytes`, `max_log_bytes`, and `secret_env`. Secret values are neither represented
+nor published as session metadata. `HarnessCodeModeBridge` forwards typed `os_policy`,
+`resource_limits`, `max_tool_calls`, `allow_final_output`, `eager`, and `speculate` settings.
 
 These settings affect the upstream Harness capability itself. Projection maps remain responsible
 only for rendering its tool activity over ACP.
@@ -182,9 +193,10 @@ Current harness-specific behavior:
 - `read_file` and `file_info` render read-specific cards instead of pretending the
   read was a diff
 - `write_file` and `edit_file` render write-oriented updates
-- `list_directory`, `search_files`, and `find_files` render compact workspace inspection summaries
+- `list_directory`, `search_files`, `find_files`, `list_files`, and `grep` render workspace search summaries
 - shell tools render command execution status and bounded output previews
 - CodeMode tools render execution-oriented cards instead of raw tool payloads
+- planning and delegation tools retain their real plan/task identity and state
 
 If you omit the harness projection maps, the tools still work, but ACP transcript rendering is less
 intentional.
@@ -217,6 +229,61 @@ run_acp(
 
 Pair that with session-specific harness bridges when the capability surface should follow the same
 workspace boundary.
+
+## Planning, Questions, And Delegation
+
+`HarnessPlanningBridge` contributes the real Harness `Planning` capability and maps its
+events to ACP plan updates. Its per-session plan store survives prompt-time factory rebuilds;
+close saves the plan state and releases the live bridge store. An optional `store_factory`
+can supply an application-owned plan backend.
+
+`HarnessAskUserBridge` contributes `AskUser` with an ACP form-backed answer callback. It
+supports text, single-select, multi-select, and allowed custom answers, preserving declined
+and cancelled outcomes. The connected client must advertise form elicitation. `timeout`
+bounds the user interaction when configured.
+
+`HarnessSubAgentsBridge(agents=[...])` accepts public Harness `SubAgent` definitions. It
+retains delegated approvals and emits real running, requires-action, and idle child states
+when the client advertises `subagents`. Async tasks use their native task IDs; synchronous
+delegation uses the framework's tool-call identity scoped to the parent session. It does not
+invent cancel capability for a task it cannot cancel. The parent retains child associations
+for capability-aware replay; complete child history is not promised.
+
+These bridges participate in the existing factory construction seam:
+
+```python
+from pydantic_ai import Agent
+from pydantic_acp import (
+    AcpSessionContext,
+    AdapterConfig,
+    AgentBridgeBuilder,
+    HarnessAskUserBridge,
+    HarnessPlanningBridge,
+    create_acp_agent,
+)
+
+bridges = [HarnessPlanningBridge(), HarnessAskUserBridge(timeout=120)]
+
+
+def build_agent(session: AcpSessionContext) -> Agent[None, str]:
+    contributions = AgentBridgeBuilder[None](session=session, capability_bridges=bridges).build()
+    return Agent(
+        "openai:gpt-5",
+        deps_type=type(None),
+        instructions=session.render_system_prompt("Help with the current workspace."),
+        capabilities=contributions.capabilities,
+    )
+
+
+acp_agent = create_acp_agent(
+    agent_factory=build_agent,
+    config=AdapterConfig(capability_bridges=bridges, allow_system_prompt=True),
+)
+```
+
+`AgentBridgeBuilder` installs capabilities into the runtime; `AdapterConfig` contributes
+their projections, lifecycle callbacks, and ACP-visible metadata. Use the same bridge instances
+in both places when the bridge retains per-session state.
 
 ## Maintained Example
 
