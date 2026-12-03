@@ -462,6 +462,8 @@ async def test_deepagents_child_session_uses_actual_checkpoint_history(tmp_path:
         await agent.close_session(child.session_id)
     with pytest.raises(RequestError):
         await agent.delete_session(child.session_id)
+    with pytest.raises(RequestError):
+        await agent.cancel(child.session_id)
 
     client.updates.clear()
     await agent.initialize(protocol_version=1, client_capabilities=ClientCapabilities())
@@ -474,6 +476,8 @@ async def test_deepagents_child_session_uses_actual_checkpoint_history(tmp_path:
         for content in update.content or []
     )
     assert not any(session_id == child.session_id for session_id, _ in client.updates)
+    await agent.delete_session(parent.session_id)
+    assert (await agent.list_sessions()).sessions == []
 
 
 async def test_factory_rebuild_and_fork_preserve_actual_model_history(tmp_path: Path) -> None:
@@ -588,6 +592,9 @@ async def test_standard_reasoning_blocks_are_thought_updates_and_replayed(tmp_pa
                 message=AIMessageChunk(
                     content=[{"type": "reasoning", "reasoning": "Compare the evidence"}]
                 )
+            )
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=[{"type": "reasoning", "reasoning": ""}])
             )
             yield ChatGenerationChunk(
                 message=AIMessageChunk(content="Answer", chunk_position="last")

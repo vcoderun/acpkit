@@ -437,8 +437,6 @@ class LangChainAcpAgent(_OptionalAgentMethods, AcpAgent):
     ) -> PromptResponse:
         session = self._require_session(session_id)
         client = self._require_client()
-        if self._protocol_features.is_child(session):
-            raise RequestError.invalid_request({"reason": "subagent_session_is_read_only"})
         self._sync_bridge_metadata(session)
         graph = await self._graph_source.get_graph(session)
         graph = self._ensure_checkpointer(graph)

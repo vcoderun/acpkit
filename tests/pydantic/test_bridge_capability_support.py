@@ -162,6 +162,14 @@ def test_harness_filesystem_bridge_builds_capability_and_metadata(
 ) -> None:
     _install_fake_harness_modules(monkeypatch)
     session = _test_session()
+    configured = cast(
+        "Any",
+        HarnessFileSystemBridge(cwd=Path("/workspace/src"), max_image_side=512).build_capability(
+            session
+        ),
+    )
+    assert configured.kwargs["cwd"] == Path("/workspace/src")
+    assert configured.kwargs["max_image_side"] == 512
     bridge = HarnessFileSystemBridge(
         root_dir=Path("/workspace"),
         allowed_patterns=("src/**",),
@@ -251,6 +259,14 @@ def test_harness_shell_bridge_builds_capability_and_metadata(
 ) -> None:
     _install_fake_harness_modules(monkeypatch)
     session = _test_session()
+    configured = cast(
+        "Any",
+        HarnessShellBridge(secret_env={"TOKEN": "test"}, max_log_bytes=1024).build_capability(
+            session
+        ),
+    )
+    assert configured.kwargs["secret_env"] == {"TOKEN": "test"}
+    assert configured.kwargs["max_log_bytes"] == 1024
     bridge = HarnessShellBridge(
         cwd=Path("/workspace"),
         allowed_commands=("git", "pytest"),
@@ -1510,3 +1526,83 @@ def test_openai_compaction_bridge_skips_when_not_needed_and_records_failures() -
     assert progress_update.tool_call_id == start_update.tool_call_id
     assert progress_update.status == "failed"
     assert progress_update.raw_output == "Provider: openai\nStatus: failed\nError: boom"
+
+
+@pytest.mark.parametrize("outcome", ["summary", "empty", "failed", "cancelled", "disabled"])
+async def test_openai_compaction_uses_negotiated_native_updates(outcome: str) -> None:
+    from acp.schema import ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities
+    from pydantic_acp.session.state import SessionTranscriptUpdate
+    from pydantic_ai import RunContext, RunUsage
+
+    class SummaryModel(_FakeOpenAIResponsesModel):
+        async def compact_messages(
+            self, request_context: ModelRequestContext, *, instructions: str | None = None
+        ) -> ModelResponse:
+            del request_context, instructions
+            return ModelResponse(parts=[CompactionPart(content="Retained summary")])
+
+    session = AcpSessionContext(
+        session_id="native",
+        cwd=Path("/tmp"),
+        created_at=utc_now(),
+        updated_at=utc_now(),
+        client=RecordingClient(),
+        client_capabilities=ClientCapabilities(
+            session=ClientSessionCapabilities(compaction=CompactionCapabilities())
+        ),
+    )
+    updates: list[SessionTranscriptUpdate] = []
+
+    async def emit(bound: AcpSessionContext, update: SessionTranscriptUpdate) -> None:
+        assert bound is session
+        updates.append(update)
+
+    session._update_emitter = emit
+    model = (
+        TestModel()
+        if outcome == "cancelled"
+        else _FailingOpenAIResponsesModel("test", provider=OpenAIProvider(api_key="test"))
+        if outcome == "failed"
+        else SummaryModel("test", provider=OpenAIProvider(api_key="test"))
+        if outcome == "summary"
+        else _FakeOpenAIResponsesModel("test", provider=OpenAIProvider(api_key="test"))
+    )
+    bridge = OpenAICompactionBridge(
+        stateless=outcome != "disabled",
+        message_count_threshold=1 if outcome != "disabled" else None,
+    )
+    capability = bridge.build_capability(session)
+    request = CompactionRequest(
+        reason="threshold",
+        messages=[
+            ModelRequest(parts=[UserPromptPart(content="old")]),
+            ModelRequest(parts=[UserPromptPart(content="new")]),
+        ],
+        conversation_request=CompactionModelRequest(
+            model=model, settings=None, parameters=ModelRequestParameters()
+        ),
+    )
+    ctx = RunContext(deps=None, model=model, usage=RunUsage())
+    if outcome == "failed":
+        with pytest.raises(RuntimeError, match="boom"):
+            await capability.compact_history(ctx, request)
+    else:
+        result = await capability.compact_history(ctx, request)
+        assert (result is None) is (outcome in {"cancelled", "disabled"})
+    if outcome == "disabled":
+        assert updates == []
+    else:
+        payloads = [update.model_dump() for update in updates]
+        assert [payload["status"] for payload in payloads] == [
+            "in_progress",
+            "failed"
+            if outcome == "failed"
+            else "cancelled"
+            if outcome == "cancelled"
+            else "completed",
+        ]
+        if outcome == "summary":
+            assert payloads[-1]["summary"][0]["text"] == "Retained summary"
+        if outcome == "failed":
+            assert payloads[-1]["error"] == "boom"
+    assert bridge.drain_updates(session, Agent(TestModel())) is None
