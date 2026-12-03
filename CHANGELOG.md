@@ -5,7 +5,7 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
-## [1.14.0] - 2026-12-04
+## [2.14.0] - 2026-12-04
 
 ### Changed
 
