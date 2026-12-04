@@ -5,6 +5,15 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
+## [2.14.2] - 2026-12-04
+
+### Fixed
+
+- `codex-auth-helper` accepts `httpx>=0.28.1` again. It uses only httpx's basic client,
+  request, response and header types, and its tests pass on httpx 0.28.1. The `>=0.29`
+  floor forced httpx 0.29 on applications that pin other httpx-bound libraries (Supabase's
+  2.x clients require `httpx<0.29`).
+
 ## [2.14.1] - 2026-12-04
 
 ### Fixed
