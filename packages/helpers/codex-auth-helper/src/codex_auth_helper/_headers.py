@@ -8,6 +8,8 @@ import httpx
 from ._version import __version__
 
 CODEX_USER_AGENT: Final = f"codex-auth-helper/{__version__}"
+# The Codex backend groups a session's requests, and its prompt cache, by this header.
+CODEX_SESSION_HEADER: Final = "session_id"
 RESPONSES_WEBSOCKET_BETA: Final = "responses_websockets=2026-02-06"
 
 

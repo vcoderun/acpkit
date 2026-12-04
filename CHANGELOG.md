@@ -5,6 +5,16 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
+## [2.14.1] - 2026-12-04
+
+### Fixed
+
+- `codex-auth-helper`: HTTP requests in a Responses session now send the session's id as the
+  `session_id` header and as `prompt_cache_key`, as the Codex CLI sends its conversation id.
+  The Codex backend reuses a cached prompt prefix only across the requests of one session, so
+  agent runs over HTTP read almost nothing from the prompt cache before. Values the caller set
+  are kept, and requests outside a session are unchanged.
+
 ## [2.14.0] - 2026-12-04
 
 ### Changed

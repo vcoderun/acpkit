@@ -289,6 +289,42 @@ async def test_explicit_http_session_reports_physical_request_metadata() -> None
 
 
 @pytest.mark.asyncio
+async def test_http_session_sends_its_id_for_prompt_cache_routing() -> None:
+    resource = _FakeResponses()
+    client, http_client = _client(resource)
+    try:
+        async with client.responses_session(connection="http"):
+            await cast(Any, client.responses).create(model="gpt-test", input="one", stream=True)
+            await cast(Any, client.responses).create(model="gpt-test", input="two", stream=True)
+            # Values the caller set are kept.
+            await cast(Any, client.responses).create(
+                model="gpt-test",
+                input="three",
+                stream=True,
+                prompt_cache_key="caller-key",
+                extra_headers={"Session_Id": "caller-session"},
+            )
+        async with client.responses_session(connection="http"):
+            await cast(Any, client.responses).create(model="gpt-test", input="four", stream=True)
+        # Outside a session nothing is added.
+        await cast(Any, client.responses).create(model="gpt-test", input="five", stream=True)
+    finally:
+        await http_client.aclose()
+
+    first, second, explicit, other, outside = resource.http_calls
+    session_id = first["extra_headers"]["session_id"]
+    assert session_id and first["prompt_cache_key"] == session_id
+    assert second["extra_headers"] == {"session_id": session_id}
+    assert second["prompt_cache_key"] == session_id
+    assert explicit["extra_headers"] == {"Session_Id": "caller-session"}
+    assert explicit["prompt_cache_key"] == "caller-key"
+    assert other["extra_headers"]["session_id"] not in {"", session_id}
+    assert other["prompt_cache_key"] == other["extra_headers"]["session_id"]
+    assert "extra_headers" not in outside
+    assert "prompt_cache_key" not in outside
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("connection", ["http", "websocket"])
 async def test_disabled_observer_does_not_serialize_request_metrics(
     monkeypatch: pytest.MonkeyPatch,

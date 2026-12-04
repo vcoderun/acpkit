@@ -26,7 +26,7 @@ from typing_extensions import Unpack, override
 
 from ._client_options import AsyncClientCopyOptions, ClientOptions, SyncClientCopyOptions
 from ._event_loops import close_on_loop_shutdown, loop_has_stopped
-from ._headers import CODEX_USER_AGENT, codex_request_headers
+from ._headers import CODEX_SESSION_HEADER, CODEX_USER_AGENT, codex_request_headers
 from ._request_auth import RequestAuthContext
 from ._responses_lite import (
     RESPONSES_LITE_HEADER,
@@ -299,6 +299,7 @@ class CodexAsyncOpenAI(AsyncOpenAI):
             return await self._http_responses.create(**kwargs)
         if state.info.requested_connection == "http" or state.info.effective_connection == "http":
             state.attempt += 1
+            kwargs = _with_session_routing(kwargs, state.session_id)
             try:
                 response = await self._http_responses.create(**kwargs)
             except Exception:
@@ -887,6 +888,24 @@ def _responses_connection_options(
         ),
         _mapping_or_empty(request.get("extra_query")),
     )
+
+
+def _with_session_routing(request: Mapping[str, Any], session_id: str) -> dict[str, Any]:
+    """Send a session's id with each of its HTTP requests, as the Codex CLI sends its own.
+
+    The Codex backend reuses a cached prompt prefix across the requests of one session, which
+    it reads from the ``session_id`` header; ``prompt_cache_key`` alone does not keep them
+    together. Values the caller set are kept.
+    """
+    routed = dict(request)
+    headers = _string_headers(routed.get("extra_headers"))
+    if not any(key.lower() == CODEX_SESSION_HEADER for key in headers):
+        headers[CODEX_SESSION_HEADER] = session_id
+    routed["extra_headers"] = headers
+    cache_key = routed.get("prompt_cache_key")
+    if cache_key is None or isinstance(cache_key, (NotGiven, Omit)):
+        routed["prompt_cache_key"] = session_id
+    return routed
 
 
 def _string_headers(value: Any) -> dict[str, str]:
