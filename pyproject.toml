@@ -36,7 +36,7 @@ dev = [
     "agent-client-protocol[http]==1.1.0",
     "basedpyright",
     "codex-auth-helper",
-    "fastmcp-slim[server]>=4.2.5,<4.2.6",
+    "fastmcp-slim[server]>=4.2.5,<4.2.8",
     "langchain-openai>=1.8.5,<2.0.0",
     "langchain-acp[deepagents]",
     "python-dotenv",
