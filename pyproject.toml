@@ -41,7 +41,7 @@ dev = [
     "langchain-acp[deepagents]",
     "python-dotenv",
     "pydantic-acp",
-    "pydantic-ai-harness[code-mode]==0.78.0",
+    "pydantic-ai-harness[code-mode]==0.79.0",
     "pydantic-ai-slim>=2.78.0,<3.0.0",
     "pydantic-graph>=2.78.0,<3.0.0",
     "pydantic>=2.14.4,<3.0.0",
