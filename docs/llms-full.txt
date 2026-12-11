@@ -5239,6 +5239,16 @@ the stored Markdown plan; `auto` prefers Markdown when available. An optional ab
 
 ## SessionStore
 
+Approval interrupts are resolved only after the current graph stream has finished
+and its pending checkpoint writes have completed. The adapter then starts the
+resume stream; graph sources do not need a drain-on-interrupt wrapper. Graph
+streams are explicitly closed on cancellation and projection or client errors.
+Application-owned checkpointers must remain open for the entire prompt lifecycle,
+including approval and resumed execution.
+Nested notifications of the same interrupt request approval once. Parallel
+interrupts receive separate resume values keyed by interrupt ID, so an approval
+for one branch cannot approve a rejected call in another branch.
+
 The adapter uses a `SessionStore` abstraction:
 
 - `MemorySessionStore`

@@ -23,12 +23,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-codex = ["codex-auth-helper>=2.14.2,<3.0.0"]
-deepagents = ["langchain-acp[deepagents]>=2.14.2,<3.0.0"]
-langchain = ["langchain-acp>=2.14.2,<3.0.0"]
+codex = ["codex-auth-helper>=2.15.0,<3.0.0"]
+deepagents = ["langchain-acp[deepagents]>=2.15.0,<3.0.0"]
+langchain = ["langchain-acp>=2.15.0,<3.0.0"]
 launch = ["uv>=0.13.12"]
-pydantic = ["pydantic-acp>=2.14.2,<3.0.0"]
-remote = ["acpremote>=2.14.2,<3.0.0"]
+pydantic = ["pydantic-acp>=2.15.0,<3.0.0"]
+remote = ["acpremote>=2.15.0,<3.0.0"]
 web = ["agent-client-protocol[http]==1.1.0"]
 
 dev = [
@@ -52,7 +52,8 @@ dev = [
     "ruff",
     "ty",
     "typing-extensions>=4.12.0",
-    "pre-commit"
+    "pre-commit",
+    "langgraph-checkpoint-sqlite>=3.1.3,<4",
 ]
 
 docs = [

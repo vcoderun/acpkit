@@ -3,6 +3,7 @@ from __future__ import annotations as _annotations
 import asyncio
 import json
 from collections.abc import Iterable, Sequence
+from contextlib import aclosing
 from inspect import isawaitable
 from pathlib import Path
 from typing import Any, cast
@@ -457,7 +458,7 @@ class LangChainAcpAgent(_OptionalAgentMethods, AcpAgent):
         )
         active_tool_calls: dict[str, dict[str, Any]] = {}
         tool_call_accumulator: dict[int, dict[str, str | int | None]] = {}
-        decisions: list[dict[str, Any]] = []
+        resume_value: dict[str, Any] | None = None
         config = {"configurable": {"thread_id": session.session_id}}
 
         with _bind_native_plan_context(self._native_plan_runtime, session):
@@ -467,8 +468,8 @@ class LangChainAcpAgent(_OptionalAgentMethods, AcpAgent):
                     return PromptResponse(stop_reason="cancelled")
 
                 stream_input: Command | dict[str, Any]
-                if decisions:
-                    stream_input = Command(resume={"decisions": decisions})
+                if resume_value is not None:
+                    stream_input = Command(resume=resume_value)
                 else:
                     stream_input = {
                         "messages": [
@@ -479,46 +480,58 @@ class LangChainAcpAgent(_OptionalAgentMethods, AcpAgent):
                         ],
                     }
 
-                should_resume = False
-                async for stream_chunk in graph.astream(
-                    stream_input,
-                    config=config,
-                    stream_mode=["messages", "updates"],
-                    subgraphs=True,
-                ):
-                    expected_len = 3
-                    if not isinstance(stream_chunk, tuple) or len(stream_chunk) != expected_len:
-                        continue
-                    _namespace, stream_mode, data = stream_chunk
+                pending_interrupts: list[Any] = []
+                async with aclosing(
+                    graph.astream(
+                        stream_input,
+                        config=config,
+                        stream_mode=["messages", "updates"],
+                        subgraphs=True,
+                    )
+                ) as stream:
+                    async for stream_chunk in stream:
+                        expected_len = 3
+                        if not isinstance(stream_chunk, tuple) or len(stream_chunk) != expected_len:
+                            continue
+                        _namespace, stream_mode, data = stream_chunk
 
-                    if session.session_id in self._cancelled_sessions:
-                        self._cancelled_sessions.discard(session.session_id)
-                        return PromptResponse(stop_reason="cancelled")
+                        if session.session_id in self._cancelled_sessions:
+                            self._cancelled_sessions.discard(session.session_id)
+                            return PromptResponse(stop_reason="cancelled")
 
-                    if stream_mode == "updates":
-                        resumed_decisions = await self._handle_update_payload(
+                        if stream_mode == "updates":
+                            if isinstance(data, dict) and "__interrupt__" in data:
+                                interrupts = data["__interrupt__"]
+                                if not isinstance(interrupts, tuple | list):
+                                    raise RequestError.invalid_request({"interrupts": interrupts})
+                                pending_interrupts.extend(interrupts)
+                                continue
+                            await self._handle_update_payload(
+                                client=client,
+                                session=session,
+                                payload=data,
+                            )
+                            await self._drain_bridge_updates(client=client, session=session)
+                            continue
+
+                        message_chunk, _metadata = data
+                        await self._process_message_chunk(
                             client=client,
                             session=session,
-                            payload=data,
+                            message_chunk=message_chunk,
+                            active_tool_calls=active_tool_calls,
+                            tool_call_accumulator=tool_call_accumulator,
                         )
-                        if resumed_decisions is not None:
-                            decisions = resumed_decisions
-                            should_resume = True
-                            break
                         await self._drain_bridge_updates(client=client, session=session)
-                        continue
 
-                    message_chunk, _metadata = data
-                    await self._process_message_chunk(
+                # Interrupt checkpoints are committed when the graph stream finishes.
+                # Resolve approvals only after that commit, before starting a resume stream.
+                if pending_interrupts:
+                    resume_value = await self._resolve_resume_value(
                         client=client,
                         session=session,
-                        message_chunk=message_chunk,
-                        active_tool_calls=active_tool_calls,
-                        tool_call_accumulator=tool_call_accumulator,
+                        interrupts=pending_interrupts,
                     )
-                    await self._drain_bridge_updates(client=client, session=session)
-
-                if should_resume:
                     continue
                 await self._drain_bridge_updates(client=client, session=session)
                 return PromptResponse(stop_reason="end_turn")
@@ -1073,6 +1086,35 @@ class LangChainAcpAgent(_OptionalAgentMethods, AcpAgent):
                 continue
             for projected_update in projected_updates:
                 await self._emit_update(client=client, session=session, update=projected_update)
+
+    async def _resolve_resume_value(
+        self,
+        *,
+        client: AcpClient,
+        session: AcpSessionContext,
+        interrupts: list[Any],
+    ) -> dict[str, Any]:
+        if not all(isinstance(getattr(item, "id", None), str) for item in interrupts):
+            return {
+                "decisions": await self._resolve_interrupts(
+                    client=client,
+                    session=session,
+                    interrupts=interrupts,
+                )
+            }
+        # Subgraphs propagate the same interrupt to parent streams. Parallel
+        # interrupts instead need separate resume values keyed by their actual IDs.
+        by_id = {item.id: item for item in interrupts}
+        values: dict[str, Any] = {}
+        for interrupt_id, item in by_id.items():
+            values[interrupt_id] = {
+                "decisions": await self._resolve_interrupts(
+                    client=client,
+                    session=session,
+                    interrupts=[item],
+                )
+            }
+        return values
 
     async def _resolve_interrupts(
         self,

@@ -5,6 +5,21 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-12
+
+### Fixed
+
+- Require LangGraph SDK and LangSmith releases that use the maintained `meteorjson`
+  fork instead of vulnerable `orjson`, including for independent `langchain-acp` installs.
+- LangChain approval interrupts now wait for graph stream exhaustion and checkpoint
+  persistence before requesting approval and starting resumed execution. Persistent
+  SQLite checkpoints no longer replay stale interrupts on subsequent turns or
+  apply a later approval to an earlier rejected tool call. Fixes #94.
+- LangChain graph streams close deterministically when a prompt is cancelled or
+  a graph, projection, or client callback fails.
+- Nested graph interrupt notifications are deduplicated by identity, and parallel
+  approvals resume their own interrupt checkpoint instead of sharing flattened decisions.
+
 ## [2.14.2] - 2026-12-04
 
 ### Fixed
