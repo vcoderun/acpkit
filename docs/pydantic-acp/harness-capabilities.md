@@ -13,11 +13,11 @@ This is the supported path when you want a Pydantic agent to use:
 - real delegated-agent task lifecycle updates
 
 ACP Kit validates its maintained harness bridge surface against
-`pydantic-ai-harness[code-mode]==0.78.0`. The bridges use public capability imports;
+`pydantic-ai-harness[code-mode]==0.81.0`. The bridges use public capability imports;
 capabilities such as Memory and Guardrails remain available to the underlying agent without
 being reimplemented as ACP Kit-specific tool bridges.
 
-Harness 0.78.0 requires `pydantic-ai-slim==2.78.0`. It supplies capabilities for an
+Harness 0.81.0 requires `pydantic-ai-slim==2.81.0`. It supplies capabilities for an
 ordinary Pydantic Agent, not a separate Harness runtime object. Do not install
 Harness's `acp` extra with ACP Kit: that extra requires an older ACP SDK, whereas
 this adapter targets SDK 1.1.0.

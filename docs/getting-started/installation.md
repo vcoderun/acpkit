@@ -8,21 +8,21 @@ ACP Kit ships as a workspace, but most users usually start from one of five inst
 4. the standalone `acpremote` transport helper
 5. the standalone `codex-auth-helper` package
 
-## Install Stable v1
+## Install Stable v2
 
 Install every maintained integration:
 
 ```bash
-uv add "acpkit[all]>=1.0.0,<2.0.0"
+uv add "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
 ```bash
-pip install "acpkit[all]>=1.0.0,<2.0.0"
+pip install "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
-The root extras require matching v1-generation adapter, helper, and transport
+The root extras require matching v2 adapter, helper, and transport
 packages. See the
-[release notes](https://vcoderun.github.io/acpkit/releases/acpkit-1.0.0/) and
+[latest release](https://github.com/vcoderun/acpkit/releases/latest) and
 [versioning policy](https://vcoderun.github.io/acpkit/versioning/).
 
 ## Install The Root CLI
@@ -73,7 +73,7 @@ uv add pydantic-acp
 pip install pydantic-acp
 ```
 
-`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0` and pins the ACP
+`pydantic-acp` requires `pydantic-ai-slim>=2.81.0,<3.0.0` and pins the ACP
 Python SDK to `1.1.0` (protocol v1, schema v1.35.0). Earlier Pydantic AI releases
 are outside the current tested baseline.
 
@@ -175,7 +175,7 @@ That gives you:
 - test, lint, and type-check tools
 - the local Codex helper package
 
-The development environment also installs Harness `0.78.0` and FastMCP server
+The development environment also installs Harness `0.81.0` and FastMCP server
 support. Harness's own `acp` extra targets an older SDK; use ACP Kit's harness
 adapter instead of combining that extra with ACP SDK `1.1.0`.
 
@@ -186,7 +186,7 @@ exclude Brotli versions below `1.2.1` and brotlicffi versions below `1.2.1.0`,
 which fixes the vulnerable decoder generation. These constraints do not install
 optional decoders when they are otherwise unnecessary.
 
-Pydantic AI `2.78.0` caps FastMCP below `4.2.6` because that release can keep a
+Pydantic AI `2.81.0` caps FastMCP below `4.2.6` because that release can keep a
 dropped stdio toolset's server alive. ACP Kit retains the upstream cap and tests
 `4.2.5`; it does not override an upstream lifecycle constraint to force the newest
 version. See the [upstream dependency explanation](https://github.com/pydantic/pydantic-ai/blob/main/pydantic_ai_slim/pyproject.toml).

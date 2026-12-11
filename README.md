@@ -45,11 +45,11 @@ ACP Kit is not a new agent framework. The intended workflow is:
 Every maintained integration:
 
 ```bash
-uv add "acpkit[all]>=1.0.0,<2.0.0"
+uv add "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
 ```bash
-pip install "acpkit[all]>=1.0.0,<2.0.0"
+pip install "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
 Latest stable Pydantic integration:

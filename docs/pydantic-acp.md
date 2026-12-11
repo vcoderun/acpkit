@@ -386,7 +386,7 @@ If you are integrating `pydantic-acp` in a real product:
 
 ## Version Compatibility And Private Upstream APIs
 
-`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0`. Earlier releases are
+`pydantic-acp` requires `pydantic-ai-slim>=2.81.0,<3.0.0`. Earlier releases are
 outside the current tested baseline.
 
 The current baseline is checked against the adapter runtime suite and
@@ -427,6 +427,6 @@ aliases and wrapped as `ProcessHistory` capabilities inside
 What this means in practice:
 
 - the adapter is less exposed to private upstream type-module churn
-- Pydantic AI 2.78.0 and Harness 0.78.0 are validated together
+- Pydantic AI 2.81.0 and Harness 0.81.0 are validated together
 - future Pydantic AI upgrades remain explicit compatibility work
 - integration points stay isolated behind ACP Kit bridge and runtime seams

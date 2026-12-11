@@ -316,7 +316,7 @@ def test_pydantic_acp_requires_pydantic_ai_v2() -> None:
         dependency for dependency in dependencies if dependency.startswith("pydantic-ai-slim")
     )
 
-    assert ">=2.78.0" in pydantic_ai_dependency
+    assert ">=2.81.0" in pydantic_ai_dependency
     assert "<3.0.0" in pydantic_ai_dependency
     assert "==1." not in pydantic_ai_dependency
 
@@ -1211,7 +1211,7 @@ async def test_acp_model_rejects_function_tools() -> None:
     acp_agent = EchoACPAgent()
     _provider, model = _build_provider_and_model(acp_agent)
 
-    with pytest.raises(UserError, match="function tools"):
+    with pytest.raises(UserError, match="Tools are not supported by this model"):
         await model.request(
             [ModelRequest(parts=[UserPromptPart("hello")])],
             None,

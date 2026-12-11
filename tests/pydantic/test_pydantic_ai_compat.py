@@ -21,10 +21,10 @@ MAKEFILE = REPO_ROOT / "Makefile"
 TEST_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 
-SUPPORTED_FLOOR = Version("2.78.0")
+SUPPORTED_FLOOR = Version("2.81.0")
 SUPPORTED_CEILING = Version("3.0.0")
-EXPECTED_MATRIX_VERSIONS = ("2.78.0",)
-HARNESS_PIN = "pydantic-ai-harness[code-mode]==0.78.0"
+EXPECTED_MATRIX_VERSIONS = ("2.81.0",)
+HARNESS_PIN = "pydantic-ai-harness[code-mode]==0.81.0"
 
 
 def _requirement_named(dependencies: list[str], name: str) -> Requirement:
@@ -102,7 +102,7 @@ def test_pydantic_acp_harness_extra_requires_the_tested_harness_line() -> None:
     harness_dependencies: list[str] = data["project"]["optional-dependencies"]["harness"]
     harness = _requirement_named(harness_dependencies, "pydantic-ai-harness")
 
-    assert str(harness.specifier) == "==0.78.0"
+    assert str(harness.specifier) == "==0.81.0"
 
 
 def test_pydantic_ai_matrix_matches_package_support_bounds() -> None:

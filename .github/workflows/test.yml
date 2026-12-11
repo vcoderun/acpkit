@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        pydantic-ai-version: ["2.78.0"]
+        pydantic-ai-version: ["2.81.0"]
 
     steps:
     - uses: actions/checkout@v7
@@ -61,13 +61,13 @@ jobs:
 
     - name: Test Pydantic AI ${{ matrix.pydantic-ai-version }}
       run: |
-        PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with openai --with mcp --with fastmcp --with "pydantic-ai-harness[code-mode]==0.78.0" \
+        PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with openai --with mcp --with fastmcp --with "pydantic-ai-harness[code-mode]==0.81.0" \
           --with "pydantic-ai-slim==${{ matrix.pydantic-ai-version }}" \
           pytest -p pytest_asyncio.plugin tests/pydantic tests/test_native_pydantic_agent.py -q
 
     - name: Type check Pydantic AI ${{ matrix.pydantic-ai-version }}
       run: |
-        uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with ty --with openai --with mcp --with fastmcp --with "pydantic-ai-harness[code-mode]==0.78.0" \
+        uv run --package pydantic-acp --with pytest --with pytest-asyncio --with pyyaml --with ty --with openai --with mcp --with fastmcp --with "pydantic-ai-harness[code-mode]==0.81.0" \
           --with "pydantic-ai-slim==${{ matrix.pydantic-ai-version }}" \
           ty check packages/adapters/pydantic-acp/src tests/pydantic examples/pydantic \
           tests/test_native_pydantic_agent.py

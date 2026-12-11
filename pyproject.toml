@@ -18,17 +18,17 @@ keywords = ["acp", "agents", "protocol", "pydantic-ai"]
 dependencies = [
     "click>=8.5.1",
     "pre-commit>=4.7.0",
-    "pydantic-ai>=2.78.0,<3.0.0",
+    "pydantic-ai>=2.81.0,<3.0.0",
     "typing-extensions>=4.16.0",
 ]
 
 [project.optional-dependencies]
-codex = ["codex-auth-helper>=2.15.0,<3.0.0"]
-deepagents = ["langchain-acp[deepagents]>=2.15.0,<3.0.0"]
-langchain = ["langchain-acp>=2.15.0,<3.0.0"]
+codex = ["codex-auth-helper>=2.15.1,<3.0.0"]
+deepagents = ["langchain-acp[deepagents]>=2.15.1,<3.0.0"]
+langchain = ["langchain-acp>=2.15.1,<3.0.0"]
 launch = ["uv>=0.13.12"]
-pydantic = ["pydantic-acp>=2.15.0,<3.0.0"]
-remote = ["acpremote>=2.15.0,<3.0.0"]
+pydantic = ["pydantic-acp>=2.15.1,<3.0.0"]
+remote = ["acpremote>=2.15.1,<3.0.0"]
 web = ["agent-client-protocol[http]==1.1.0"]
 
 dev = [
@@ -41,9 +41,9 @@ dev = [
     "langchain-acp[deepagents]",
     "python-dotenv",
     "pydantic-acp",
-    "pydantic-ai-harness[code-mode]==0.78.0",
-    "pydantic-ai-slim>=2.78.0,<3.0.0",
-    "pydantic-graph>=2.78.0,<3.0.0",
+    "pydantic-ai-harness[code-mode]==0.81.0",
+    "pydantic-ai-slim>=2.81.0,<3.0.0",
+    "pydantic-graph>=2.81.0,<3.0.0",
     "pydantic>=2.14.4,<3.0.0",
     "pip-audit",
     "pytest-asyncio",

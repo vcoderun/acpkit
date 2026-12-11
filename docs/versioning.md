@@ -9,17 +9,17 @@ synchronized version:
 - `codex-auth-helper`
 - `acpremote`
 
-## Stable v1 Status
+## Current Stable Series
 
-`1.0.0` is the first stable release and establishes the public v1 compatibility
-contract.
+Version 2 is the current stable series. `1.0.0` established the first stable
+public API contract.
 
 ```bash
-uv add "acpkit[all]>=1.0.0,<2.0.0"
+uv add "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
 ```bash
-pip install "acpkit[all]>=1.0.0,<2.0.0"
+pip install "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
 ## Public API Contract
@@ -47,8 +47,8 @@ The v1 baseline is:
 | Integration | Supported baseline |
 |---|---|
 | Python | 3.11, 3.12, 3.13 |
-| Pydantic AI and Graph | 2.78.0 |
-| Pydantic AI Harness | 0.78.0 |
+| Pydantic AI and Graph | 2.81.0 |
+| Pydantic AI Harness | 0.81.0 |
 | LangChain | 1.5.2 |
 | LangGraph | 1.2.25 |
 | DeepAgents | 0.7.44 |

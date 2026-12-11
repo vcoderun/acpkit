@@ -73,7 +73,7 @@ raw Pydantic AI or LangChain runtime by itself.
 Deploy published wheels, not an editable checkout:
 
 ```bash
-uv add "acpkit[all]>=1.0.0,<2.0.0"
+uv add "acpkit[all]>=2.0.0,<3.0.0"
 ```
 
 Before upgrading, run application-level tests for session reload, cancellation,

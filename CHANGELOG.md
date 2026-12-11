@@ -5,6 +5,14 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
+## [2.15.1] - 2026-12-12
+
+### Changed
+
+- Updated the Pydantic AI and Graph compatibility baseline to 2.81.0 and
+  synchronized the optional Harness integration on 0.81.0. This resolves the
+  conflicting Harness pins in Dependabot PR #92.
+
 ## [2.15.0] - 2026-12-12
 
 ### Fixed

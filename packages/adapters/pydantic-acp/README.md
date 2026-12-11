@@ -2,14 +2,14 @@
 
 `pydantic-acp` adapts `pydantic_ai.Agent` instances to the ACP agent interface without rewriting the underlying agent.
 
-Install the stable v1 package with optional harness integration:
+Install the stable v2 package with optional harness integration:
 
 ```bash
-uv add "pydantic-acp[harness]>=1.0.0,<2.0.0"
+uv add "pydantic-acp[harness]>=2.0.0,<3.0.0"
 ```
 
 ```bash
-pip install "pydantic-acp[harness]>=1.0.0,<2.0.0"
+pip install "pydantic-acp[harness]>=2.0.0,<3.0.0"
 ```
 
 Add `web` when the adapter will be served through ACP Streamable HTTP or WebSocket:
@@ -576,7 +576,7 @@ Focused docs recipes:
 
 ## Compatibility Policy
 
-`pydantic-acp` requires `pydantic-ai-slim>=2.78.0,<3.0.0`. Earlier releases are
+`pydantic-acp` requires `pydantic-ai-slim>=2.81.0,<3.0.0`. Earlier releases are
 outside the current tested baseline.
 
 The ACP client provider bridge depends on the Pydantic AI v2 `Provider` and `Model` contracts. Upgrades across major Pydantic AI versions should be deliberate because the adapter exposes both server-side ACP translation and client-side ACP provider integration.
@@ -604,7 +604,7 @@ validation and processing hooks, deferred tool-call hooks, run metadata,
 conversation IDs, current retry feedback parts, and the `run_stream_events()` lifecycle.
 
 Harness-backed filesystem, shell, and CodeMode bridges are validated against
-`pydantic-ai-harness[code-mode]==0.78.0` using its public capability imports.
-Harness 0.78.0 requires `pydantic-ai-slim==2.78.0`; the core adapter requires
-Pydantic AI 2.78.0 or later within the 2.x series. The compatibility gate
-validates Pydantic AI 2.78.0 and Harness 0.78.0 together.
+`pydantic-ai-harness[code-mode]==0.81.0` using its public capability imports.
+Harness 0.81.0 requires `pydantic-ai-slim==2.81.0`; the core adapter requires
+Pydantic AI 2.81.0 or later within the 2.x series. The compatibility gate
+validates Pydantic AI 2.81.0 and Harness 0.81.0 together.
