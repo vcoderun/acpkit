@@ -25,7 +25,7 @@ from pydantic_ai.exceptions import ModelConnectionError
 from typing_extensions import Unpack, override
 
 from ._client_options import AsyncClientCopyOptions, ClientOptions, SyncClientCopyOptions
-from ._event_loops import close_on_loop_shutdown, loop_has_stopped
+from ._event_loops import LoopClients
 from ._headers import CODEX_SESSION_HEADER, CODEX_USER_AGENT, codex_request_headers
 from ._request_auth import RequestAuthContext
 from ._responses_lite import (
@@ -157,20 +157,18 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         self._request_auth = RequestAuthContext()
         self._owns_token_manager = _owns_token_manager
         self._owns_http_client = owns_http_client
-        self._http_client_owner: CodexAsyncOpenAI | None = None
         self.responses_transport: CodexResponsesTransport = transport
         self.responses_transport_observer = transport_observer
-        self._http_client_loop: asyncio.AbstractEventLoop | None = None
-        self._http_client_cleanup: AsyncGenerator[None] | None = None
         self._turn_context = ResponsesTurnContext()
+        # An owned client is built here rather than by the SDK, whose default client closes itself
+        # from its finalizer on whichever loop runs then, including after its own loop has
+        # stopped. These clients are closed with their loops, or by `close`.
+        client = http_client if http_client is not None else DefaultAsyncHttpxClient()
+        self._http_clients = (
+            LoopClients(client, DefaultAsyncHttpxClient) if owns_http_client else None
+        )
         super().__init__(
-            api_key=token_manager.get_access_token,
-            base_url=base_url,
-            # An owned client is built here rather than by the SDK, whose default client closes
-            # itself from its finalizer on whichever loop runs then, including after its own
-            # loop has stopped. This client is closed by `close`.
-            http_client=http_client if http_client is not None else DefaultAsyncHttpxClient(),
-            **options,
+            api_key=token_manager.get_access_token, base_url=base_url, http_client=client, **options
         )
         self._http_responses = self.responses
         self._responses_session_var: ContextVar[_ResponsesSessionState | None] = ContextVar(
@@ -179,6 +177,15 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         )
         self.__dict__["responses"] = _CodexAsyncResponsesProxy(self)
 
+    @property
+    def _client(self) -> httpx2.AsyncClient:
+        """The client the SDK sends with: the running loop's, also while another loop sends."""
+        return self._given_client if self._http_clients is None else self._http_clients.current
+
+    @_client.setter
+    def _client(self, client: httpx2.AsyncClient) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
+        self._given_client = client
+
     @override
     def copy(self, **options: Unpack[AsyncClientCopyOptions]) -> Self:
         extra = _copy_construction_options(self, options.get("_extra_kwargs"))
@@ -186,8 +193,8 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         copied = super().copy(**copy_options)
         copied._turn_context = self._turn_context
         copied._responses_session_var = self._responses_session_var
-        if copied._client is self._client:
-            copied._http_client_owner = self._http_client_owner or self
+        if options.get("http_client") is None:
+            copied._http_clients = self._http_clients
         return copied
 
     with_options = copy
@@ -554,7 +561,8 @@ class CodexAsyncOpenAI(AsyncOpenAI):
         stream: bool = False,
         stream_cls: Any = None,
     ) -> Any:
-        await self._use_http_client_on_current_loop()
+        if self._http_clients is not None:
+            await self._http_clients.bind()
         recovery = iter((False, True))
         while True:
             with self._request_auth.attempt() as auth:
@@ -588,30 +596,10 @@ class CodexAsyncOpenAI(AsyncOpenAI):
                 turn.capture(response.headers)
         return await super()._process_response(response=response, **kwargs)
 
-    async def _use_http_client_on_current_loop(self) -> None:
-        """Replace the owned HTTP client once the loop it last ran on has stopped."""
-        if self._http_client_owner is not None:
-            await self._http_client_owner._use_http_client_on_current_loop()
-            self._client = self._http_client_owner._client
-            return
-        loop = asyncio.get_running_loop()
-        if self._owns_http_client and loop_has_stopped(self._http_client_loop, loop):
-            self._client = DefaultAsyncHttpxClient()
-        if self._owns_http_client and self._http_client_loop is not loop:
-            self._http_client_cleanup = close_on_loop_shutdown(self._client)
-            await anext(self._http_client_cleanup)
-        self._http_client_loop = loop
-
     @override
     async def close(self) -> None:
-        # Bound clients are closed by shutdown_asyncgens before their loop stops.
-        if self._owns_http_client and not loop_has_stopped(
-            self._http_client_loop, asyncio.get_running_loop()
-        ):
-            if self._http_client_cleanup is None:
-                await super().close()
-            else:
-                await self._http_client_cleanup.aclose()
+        if self._owns_http_client and self._http_clients is not None:
+            await self._http_clients.close()
         if self._owns_token_manager:
             await self.token_manager.close()
 

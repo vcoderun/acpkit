@@ -3,17 +3,20 @@ from __future__ import annotations as _annotations
 import asyncio
 import gc
 import json
-from collections.abc import Awaitable, Iterator
+from collections.abc import Awaitable, Coroutine, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from typing import Any
+from typing import Any, Self, TypeVar
 
+import httpx2
 import pytest
 from codex_auth_helper import CodexAuthConfig, create_codex_async_openai
 
 from .support import write_auth_file
+
+T = TypeVar("T")
 
 
 class _KeepAliveHandler(BaseHTTPRequestHandler):
@@ -65,6 +68,25 @@ def _run(awaitable: Awaitable[object], errors: list[dict[str, Any]]) -> None:
     asyncio.run(main())
 
 
+class _LoopThread:
+    """An event loop that runs in a thread of its own until the test leaves the block."""
+
+    def __enter__(self) -> Self:
+        self.loop = asyncio.new_event_loop()
+        self.thread = Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+        return self
+
+    def run(self, awaitable: Coroutine[Any, Any, T]) -> T:
+        return asyncio.run_coroutine_threadsafe(awaitable, self.loop).result(10)
+
+    def __exit__(self, *_: object) -> None:
+        self.run(self.loop.shutdown_asyncgens())
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(10)
+        self.loop.close()
+
+
 def _config(tmp_path: Path, url: str, *, refresh_every_call: bool = False) -> CodexAuthConfig:
     auth_path = tmp_path / "auth.json"
     write_auth_file(auth_path)
@@ -110,3 +132,67 @@ def test_token_refresh_runs_on_successive_event_loops(tmp_path: Path, server_url
 
     assert _KeepAliveHandler.paths == ["/oauth/token", "/oauth/token"]
     assert errors == []
+
+
+@pytest.mark.parametrize("use_copy", [False, True])
+def test_async_client_serves_event_loops_that_run_at_the_same_time(
+    tmp_path: Path, server_url: str, use_copy: bool
+) -> None:
+    client = create_codex_async_openai(config=_config(tmp_path, server_url))
+
+    async def ask() -> httpx2.AsyncClient:
+        used = client.with_options(max_retries=0) if use_copy else client
+        await used.models.list()
+        gc.collect()
+        await asyncio.sleep(0)
+        assert not used.is_closed()
+        return used._client
+
+    with _LoopThread() as first:
+        with _LoopThread() as second:
+            clients = [loop.run(ask()) for loop in (first, second, first, second)]
+        # The second loop has stopped: the first keeps its client, and a new loop gets its own.
+        clients.append(first.run(ask()))
+        clients.append(asyncio.run(ask()))
+        first.run(client.close())
+
+    assert clients[0] is clients[2] is clients[4]
+    assert clients[1] is clients[3]
+    assert len({id(known) for known in clients}) == 3
+    assert all(known.is_closed for known in clients)
+    assert len(_KeepAliveHandler.paths) == 6
+
+
+def test_event_loops_send_requests_of_one_client_in_parallel(
+    tmp_path: Path, server_url: str
+) -> None:
+    client = create_codex_async_openai(config=_config(tmp_path, server_url))
+    once = client.with_options(max_retries=0)
+
+    async def ask_often() -> None:
+        for _ in range(5):
+            await asyncio.gather(*(once.models.list() for _ in range(4)))
+
+    with _LoopThread() as first, _LoopThread() as second:
+        running = [asyncio.run_coroutine_threadsafe(ask_often(), at.loop) for at in (first, second)]
+        for requests in running:
+            requests.result(10)
+
+    assert len(_KeepAliveHandler.paths) == 40
+
+
+def test_token_refresh_runs_on_event_loops_at_the_same_time(
+    tmp_path: Path, server_url: str
+) -> None:
+    client = create_codex_async_openai(
+        config=_config(tmp_path, server_url, refresh_every_call=True)
+    )
+
+    with _LoopThread() as first, _LoopThread() as second:
+        for loop in (first, second, first, second):
+            assert loop.run(client.token_manager.get_access_token()) == "refreshed"
+        # Closing on one loop leaves the other loop's client alone.
+        first.run(client.close())
+        assert second.run(client.token_manager.get_access_token()) == "refreshed"
+
+    assert _KeepAliveHandler.paths == ["/oauth/token"] * 5
