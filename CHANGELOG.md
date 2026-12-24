@@ -5,6 +5,14 @@ ACP Kit uses synchronized versions for `acpkit`, `pydantic-acp`, `langchain-acp`
 
 ## [Unreleased]
 
+### Fixed
+
+- `codex-auth-helper` async clients now serve event loops that run at the same time, such as an
+  application's loop and one a library runs in its own thread. The HTTP clients the helper owns for
+  the Codex API and for token refresh are kept one per loop; previously a request on a second loop
+  closed the client that both loops shared, and every later request failed with "Cannot send a
+  request, as the client has been closed."
+
 ## [2.15.1] - 2026-12-12
 
 ### Changed
